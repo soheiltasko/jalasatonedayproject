@@ -1,0 +1,180 @@
+package com.meetingintel.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.meetingintel.R
+import com.meetingintel.audio.CaptureQueue
+import com.meetingintel.audio.RecordingService
+import com.meetingintel.data.MeetingIntelDatabase
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Minimal recorder console (Compose). The whole point of this screen is honest state:
+ * permission state, queue depth and coverage are shown, and a capture failure is surfaced
+ * instead of being swallowed. Nothing here processes audio — capture lives in
+ * [RecordingService] so it survives the activity being destroyed.
+ */
+class MainActivity : ComponentActivity() {
+
+    private val requestPermissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        if (grants.values.all { it }) pendingTitle?.let { startRecording(it) }
+        else Toast.makeText(this, R.string.perm_mic_needed, Toast.LENGTH_LONG).show()
+    }
+
+    private var pendingTitle: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { App() }
+    }
+
+    private fun hasMic(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun requestAndStart(title: String) {
+        val needed = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (hasMic() && (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED)
+        ) {
+            startRecording(title)
+            return
+        }
+        pendingTitle = title
+        requestPermissions.launch(needed.toTypedArray())
+    }
+
+    private fun startRecording(title: String) {
+        RecordingService.start(this, title)
+    }
+
+    fun stopRecording() = RecordingService.stop(this)
+}
+
+@androidx.compose.runtime.Composable
+private fun App() {
+    val context = LocalContext.current
+    var title by remember { mutableStateOf("") }
+    var companionUrl by remember { mutableStateOf("http://127.0.0.1:8787") }
+    var token by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("idle") }
+    var pending by remember { mutableStateOf(0) }
+    var coverage by remember { mutableStateOf<Double?>(null) }
+
+    MaterialTheme {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(R.string.consent_notice),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Start,
+                )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(stringResource(R.string.start_capture)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        (context as? MainActivity)?.requestAndStart(title.ifBlank { "Session" })
+                        status = "recording"
+                    }) { Text(stringResource(R.string.start_capture)) }
+                    OutlinedButton(onClick = {
+                        (context as? MainActivity)?.stopRecording()
+                        status = "finalizing"
+                    }) { Text(stringResource(R.string.stop_capture)) }
+                }
+                OutlinedTextField(
+                    value = companionUrl,
+                    onValueChange = { companionUrl = it },
+                    label = { Text(stringResource(R.string.companion_url)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    label = { Text(stringResource(R.string.companion_token)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(onClick = {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        val trackId = trackIdOfLatest(context)
+                        val report = runCatching {
+                            com.meetingintel.net.SyncEngine(context, companionUrl, token).drain(trackId)
+                        }
+                        val localCoverage = runCatching {
+                            MeetingIntelDatabase.get(context).coverage().coverageRatio(trackId)
+                        }.getOrNull()
+                        val queued = runCatching {
+                            CaptureQueue(File(context.filesDir, "queue")).pending(trackId).size
+                        }.getOrDefault(0)
+                        withContext(Dispatchers.Main) {
+                            status = report.getOrNull()
+                                ?.let { "sent ${it.sent}, ${it.stopped ?: "done"}" }
+                                ?: "sync failed: ${report.exceptionOrNull()?.message}"
+                            coverage = localCoverage
+                            pending = queued
+                        }
+                    }
+                }) { Text(stringResource(R.string.btn_reconnect)) }
+
+                Text("status: $status")
+                Text("${stringResource(R.string.queue_pending)}: $pending")
+                Text("${stringResource(R.string.coverage)}: ${coverage?.times(100)?.let { it.round1() } ?: "—"}")
+            }
+        }
+    }
+}
+
+private fun Double.round1(): String = "%.1f%%".format(this)
+
+/** Newest track id from the local store; the durable queue is keyed by track. */
+private suspend fun trackIdOfLatest(context: Context): String = withContext(Dispatchers.IO) {
+    runCatching { MeetingIntelDatabase.get(context).tracks().latestId() }.getOrNull()
+        ?: File(context.filesDir, "queue/tracks").listFiles()?.maxByOrNull { it.lastModified() }?.name
+        ?: "track-local"
+}

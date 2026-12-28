@@ -48,6 +48,56 @@
 | هم‌خوانی OpenAPI با routeهای ثبت‌شده | هیچ route بدون سند نه | ✅ |
 | Provider test: بلاک metadata/loopback/scheme و عدم نشت کلید | 400 + masked | ✅ |
 
+## Desktop — `apps/desktop` (Phase 5)
+
+| موضوع | انتظار | وضعیت |
+|---|---|---|
+| هم‌نامی مدل‌های Rust با `packages/contracts` | Meeting/Track/Chunk/Coverage/Segment/ActionItem/Job | ✅ `desktop.test.mjs` |
+| تگ‌های wire (snake_case) یکسان با TS | `silence_verified`, `capture_gap`, `non_speech`, `needs_review` | ✅ |
+| chunk ۵ تا ۱۵ ثانیه (§6.2) | clamp `chunk_seconds.max(5)` + default 10 | ✅ source + `cargo test pipeline` |
+| نوشتن اتمیک chunk | `.part` → `sync_all` → `rename` | ✅ |
+| ژورنال بادوام | `journal.ndjson`، خط پاره‌شده skip | ✅ |
+| checksum برای هر chunk | sha256 + تطبیق در replay | ✅ |
+| Backpressure/DiskSpace = خطا، نه drop | `QueueFull`/`DiskSpace` | ✅ |
+| packet افتاده → `capture_gap` | نه silence | ✅ `cargo test` + source |
+| coverage = همه‌چیز محاسبه‌شده | کسر gap از کل | ✅ |
+| SQLite: FK cascade + migrations + FTS5 | schema v3، متن خام immutable | ✅ |
+| companion فقط loopback/https | `validate_companion_url` | ✅ |
+| body آپلود مطابق `chunkPutSchema` | بدون `codec` اضافه | ✅ |
+| command surface = پل UI | ۱۳ command، ثبت در `generate_handler` | ✅ |
+| CSP + بدون پلاگین fs/http/shell | `assetProtocol.enable=false` | ✅ |
+| whisper پشت cargo feature | `default` بدون whisper | ✅ |
+| ضبط واقعی WASAPI / loopback | سخت‌افزار ویندوز | 🧑‍💻 (`WINDOWS-CHECK`) |
+| `cargo test` (۴۴ test در src-tauri) | محیط با Rust toolchain | ⏳ اینجا اجرا نشده |
+
+## Android — `apps/android` (Phase 5)
+
+| موضوع | انتظار | وضعیت |
+|---|---|---|
+| permissions فقط لازمی | بدون storage/contacts/camera | ✅ `android-contract.test.mjs` |
+| FGS type ها | microphone + mediaProjection | ✅ |
+| نوتیفیکیشن دائمی ضبط | `setOngoing(true)` + channel | ✅ |
+| AudioPlaybackCapture گارد API 29 | بدون token → `stopSelf` | ✅ |
+| صف بادوام موبایل | `.part` → `fd.sync()` → `renameTo` + journal | ✅ |
+| Recovery بعد از kill پروسه | `recover()` + gap برای فایل گمشده | ✅ |
+| Room column names = contracts | snake_case یکسان | ✅ |
+| verified action item باید evidence داشته باشد | `require()` در entity | ✅ |
+| `due_date_raw` حفظ عبارت فارسی | بدون guess به ISO | ✅ |
+| SsrfGuard + network security config | cleartext فقط 127.0.0.1 | ✅ |
+| مسیرهای ApiContract موجود در OpenAPI | ۲۱ endpoint چک‌شده | ✅ |
+| Idempotency-Key = sha256 chunk | و stop-on-failure | ✅ |
+| STT محلی opt-in و صادق | `SttResult.Unavailable` | ✅ |
+|_strings fa +en کامل_ | بدون fallback بی‌صدا | ✅ (lint MissingTranslation=error) |
+| `./gradlew test` / `assembleDebug` | محیط با Android SDK | ⏳ |
+| رفتار واقعی capture روی ROMها | دستگاه واقعی | 🧑‍💻 |
+
+## Native test inventory (نوشته‌شده، اما در این sandbox اجرا نشده)
+
+| پشته | فایل | تعداد test |
+|---|---|---|
+| Rust (desktop) | `queue.rs` · `pipeline.rs` · `db.rs` · `capture.rs` · `companion.rs` · `stt.rs` · `models.rs` · `audio/{mod,mock}.rs` · `lib.rs` | 44 |
+| Kotlin (android) | `CaptureQueueTest` · `SsrfGuardTest` · `EntitiesContractTest` · `WhisperNativeTest` | 21 |
+
 ## Build / Static
 
 | موضوع | ابزار | وضعیت |
@@ -55,6 +105,7 @@
 | TypeScript strict در تمام workspaces | `tsc -p tsconfig.json` | ✅ |
 | Web production build | `vite build` | ✅ |
 | OpenAPI snapshot تولید و کامیت شود | `npm run openapi` | ✅ (`docs/openapi.json`) |
+| ساختار سورس‌های native (Rust/Kotlin) بدون toolchain | `npm run check:native` | ✅ ۲۸ فایل balanced |
 | اطمینان از نبود secret در repo | grep + vault mock | ✅ |
 
 ## تست واقعی (نیازمند سخت‌افزار/سیستم‌عامل — در این sandbox ممکن نیست)
@@ -69,4 +120,8 @@
 | Load | اتصال هم‌زمان ۱۰۰ client به `/v1/events` | production | ⏳ |
 
 > جزئیات محدودیت محیط در `docs/BLOCKERS.md` و ADRها (`docs/adr/`) ثبت شده است.
-> آمار فعلی: **۴۲ تست پاس، ۰ شکست** (contracts 4 · transcript-engine 3 · export 2 · ai-adapters 11 · api 22).
+> آمار فعلی: **۷۸ تست پاس، ۰ شکست** (contracts 4 · transcript-engine 3 · export 2 ·
+> ai-adapters 11 · api 22 · desktop 20 · android 16) با `npm test`،
+> `npm run build` (exit 0) و `npm run typecheck`.
+> تست‌های Rust (`cargo test`, ۴۴ test) و Kotlin (`./gradlew testDebugUnitTest`, ۲۱ test) به دلیل نبود
+> toolchain در sandbox **اجرا نشده‌اند** — `docs/BLOCKERS.md` بند ۱۰.

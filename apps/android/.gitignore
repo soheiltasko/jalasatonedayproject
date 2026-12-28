@@ -1,0 +1,14 @@
+# Build outputs and vendored native artefacts never belong in git.
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+# whisper.cpp is cloned by the build guide, not committed.
+app/src/main/cpp/whisper/
+# Model weights are licensed, multi-hundred-MB artefacts (docs/BUILD-ANDROID.md).
+app/src/main/jniLibs/
+app/src/main/assets/models/
+# Room schema export is disabled; keep any accidental dump out of the tree.
+app/schemas/

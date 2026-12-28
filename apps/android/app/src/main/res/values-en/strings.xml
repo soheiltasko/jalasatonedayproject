@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_recording">Meeting recording</string>
+    <string name="notif_channel_sync">Sync</string>
+    <string name="notif_recording_title">Recording the meeting</string>
+    <string name="notif_recording_body">%1$s · %2$d chunks queued</string>
+    <string name="notif_paused_title">Recording paused</string>
+    <string name="notif_sync_title">Syncing with this computer</string>
+    <string name="notif_sync_body">%1$d chunks waiting to upload</string>
+    <string name="perm_mic_needed">Microphone permission is required to record</string>
+    <string name="start_capture">Start recording</string>
+    <string name="stop_capture">Stop and close session</string>
+    <string name="capture_system">Record system audio</string>
+    <string name="companion_url">Local companion address</string>
+    <string name="companion_token">Pairing token</string>
+    <string name="queue_pending">Offline queue</string>
+    <string name="coverage">Capture coverage</string>
+    <string name="model_not_ready">This build has no local speech-to-text engine</string>
+    <string name="meeting_review">Review and minutes</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="consent_notice">Everyone present should know the session is being recorded</string>
+    <string name="gap_warning">Capture gap recorded — coverage below 100%</string>
+    <string name="disk_warning">Low disk space; capture continues but the queue will fill</string>
+    <string name="btn_export">Export Markdown</string>
+    <string name="btn_reconnect">Reconnect</string>
+</resources>

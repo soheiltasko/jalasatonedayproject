@@ -38,9 +38,18 @@
 - [x] `docs/API.md` و ADR مربوط به همکار محلی
 
 ## Phase 5 — Desktop (Tauri) و Android (Kotlin/Compose) (Milestone 5)
-- [ ] اسکلت `apps/desktop` (Tauri 2 + Rust) و سند راهنمای build برای Windows (WASAPI loopback + whisper.cpp)
-- [ ] اسکلت `apps/android` (Kotlin/Jetpack Compose) و سند راهنمای build برای Android (AudioRecord + AudioPlaybackCapture + Foreground Service)
-- [ ] ثبت محدودیت‌های محیط sandbox (عدم دسترسی به سخت‌افزار صوتی و toolchain بومی Windows/Android) در `docs/BLOCKERS.md`
+- [x] `apps/desktop`: هسته Rust (Tauri 2) — `models`, `queue` (atomic + journal + checksum + backpressure), `pipeline` (chunk ۵–۱۵s، WAV، resample، coverage)، `db` (SQLite/Room-equivalent با FTS5 و migrations)، `capture` (ارکستریشن)، `audio/{wasapi,mock}`، `companion` (SSRF-safe loopback client)، `stt` (whisper پشت cargo feature)، `lib.rs` با ۱۳ command
+- [x] `apps/desktop/ui`: کنسول ضبط RTL فارسی (منبع/دستگاه/سلامت/صف/پوشش/رویدادها) + `vite.config.ts` + پل typed به commandها
+- [x] `apps/desktop/src-tauri/tauri.conf.json` + `capabilities/default.json` (بدون پلاگین fs/http/shell) + آیکون‌های placeholder تولیدی
+- [x] `docs/BUILD-DESKTOP.md`: پیش‌نیازهای Windows، cargo test، feature whisper، محدودیت‌های اثبات‌نشده (`WINDOWS-CHECK`)
+- [x] `apps/desktop/test/*.test.mjs` — ۲۰ تست قرارداد سورسی (هم‌نامی فیلدها با contracts، تگ‌های wire، SSRF، crash-safety، CSP/command surface، structural lint روست/کاتلین با `scripts/check-native-sources.mjs`)
+- [x] `apps/android`: پروژه Gradle (AGP 8.5 / Kotlin 2.0 / compileSdk 35)، `AndroidManifest.xml` با FGS types و بدون permission اضافی، `network_security_config` (cleartext فقط loopback)، backup rules
+- [x] `apps/android` Kotlin: `RecordingService` (AudioRecord foreground + نوتیفیکیشن دائمی)، `SystemAudioService` (AudioPlaybackCapture + MediaProjection، گارد API 29)، `CaptureQueue` بادوام، `Entities`/Room، `SsrfGuard`، `ApiContract` (تطابق با openapi.json)، `SyncEngine` (OkHttp + Idempotency-Key)، `WhisperNative` (JNI opt-in)، UI Compose فارسی/انگلیسی
+- [x] `apps/android/app/src/test`: ۴ کلاس JUnit (queue durability، SsrfGuard، entity contracts، whisper gating)
+- [x] `apps/android/test/android-contract.test.mjs` — ۱۶ تست قرارداد + `scripts/verify-project.mjs`
+- [x] `docs/BUILD-ANDROID.md`: SDK/NDK، gradlew، runtime expectations per API level، محدودیت‌های اثبات‌نشده
+- [x] `docs/adr/0003-desktop-capture-stack.md` و `docs/adr/0004-android-capture-stack.md`
+- [x] ثبت محدودیت‌های محیط sandbox (عدم دسترسی به سخت‌افزار صوتی و toolchain بومی Windows/Android) در `docs/BLOCKERS.md`
 
 ## Phase 6 — نهایی‌سازی و کیفیت (Milestone 6)
 - [ ] Build و Typecheck و Test کامل کل Monorepo

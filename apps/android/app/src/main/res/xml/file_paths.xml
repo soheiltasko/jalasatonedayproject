@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only exports may be shared; the durable queue and the database are never exposed
+     through a content URI. -->
+<paths>
+    <files-path name="exports" path="exports/" />
+    <cache-path name="cache" path="." />
+</paths>

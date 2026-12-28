@@ -1,0 +1,22 @@
+{
+  "name": "@meeting-intel/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Windows desktop shell (Tauri 2 + Rust): WASAPI capture, durable offline queue, whisper.cpp STT",
+  "scripts": {
+    "build": "node scripts/make-icons.mjs && vite build",
+    "build:ui": "vite build",
+    "dev:ui": "vite",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "rust:check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "rust:test:whisper": "cargo test --manifest-path src-tauri/Cargo.toml --features whisper"
+  },
+  "devDependencies": {
+    "vite": "^5.4.11"
+  }
+}

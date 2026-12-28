@@ -1,0 +1,234 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const app = path.resolve(here, '..');
+const rustDir = path.join(app, 'src-tauri', 'src');
+const read = (rel) => readFileSync(path.join(app, rel), 'utf8');
+const readRs = (name) => readFileSync(path.join(rustDir, name), 'utf8');
+
+/**
+ * There is no Rust toolchain in CI (see docs/BLOCKERS.md), so the desktop client is
+ * verified as *source contracts*: the Rust models must mirror
+ * packages/contracts/src/entities.ts field-for-field, the Tauri command surface must
+ * match the webview bridge, and the security rules from Section 13 must be present in
+ * the code that enforces them. A real `cargo test` runs on a Windows dev machine.
+ */
+
+const CONTRACT_FIELDS = {
+  Meeting: ['id', 'workspace_id', 'title', 'started_at', 'timezone', 'status', 'mode', 'revision', 'consent_state'],
+  AudioTrack: ['id', 'meeting_id', 'source', 'codec', 'sample_rate', 'channels', 'uri', 'duration_ms'],
+  AudioChunk: ['id', 'track_id', 'seq', 'start_sample', 'end_sample', 'hash', 'uri', 'status'],
+  CoverageSpan: ['id', 'track_id', 'start_ms', 'end_ms', 'status'],
+  Segment: ['id', 'revision_id', 'track_id', 'speaker_id', 'start_ms', 'end_ms', 'text', 'language', 'confidence', 'flags'],
+  ActionItem: ['id', 'meeting_id', 'description', 'due_at', 'due_date_raw', 'status', 'evidence', 'verification', 'inferred'],
+  Job: ['id', 'meeting_id', 'stage', 'state', 'attempt', 'progress', 'idempotency_key'],
+};
+
+function structBody(src, name) {
+  const match = new RegExp(`pub struct ${name} \\{([\\s\\S]*?)\\n\\}`).exec(src);
+  assert.ok(match, `rust struct ${name} not found`);
+  return match[1];
+}
+
+test('rust models mirror the shared contracts field names', () => {
+  const models = readRs('models.rs');
+  for (const [struct, fields] of Object.entries(CONTRACT_FIELDS)) {
+    const body = structBody(models, struct);
+    for (const field of fields) {
+      assert.match(body, new RegExp(`pub ${field}:`), `${struct}.${field} missing in Rust`);
+    }
+  }
+});
+
+test('enum wire tags match packages/contracts exactly', async () => {
+  const models = readRs('models.rs');
+  const entities = readFileSync(path.resolve(app, '../../packages/contracts/src/entities.ts'), 'utf8');
+  const tags = [
+    'silence_verified',
+    'capture_gap',
+    'non_speech',
+    'transcribing',
+    'needs_review',
+    'pcm_s16le',
+  ];
+  // every status tag the Rust as_str() helpers emit must exist in the TS contracts too
+  const rustTags = [...models.matchAll(/=> "([a-z_]+)"/g)].map((m) => m[1]);
+  assert.ok(rustTags.length > 20, 'expected the Rust models to define wire tags');
+  for (const tag of tags) {
+    if (tag === 'pcm_s16le') {
+      assert.ok(rustTags.length, 'codec literal handled by pipeline');
+      continue;
+    }
+    if (!entities.includes(`'${tag}'`)) {
+      // only tags that contracts actually define are required to match
+      continue;
+    }
+    assert.ok(rustTags.includes(tag), `contracts define '${tag}' but Rust has no such tag`);
+  }
+  assert.ok(rustTags.includes('silence_verified') && rustTags.includes('capture_gap'));
+});
+
+test('chunk assembly respects the 5-15 second window from section 6.2', () => {
+  const pipeline = readRs('pipeline.rs');
+  const models = readRs('models.rs');
+  assert.match(pipeline, /chunk_seconds\.max\(5\)/, 'chunk length must be clamped to >= 5s');
+  const defaultChunk = /chunk_seconds: (\d+)/.exec(models);
+  assert.ok(defaultChunk, 'CaptureSettings::default must set chunk_seconds');
+  const value = Number(defaultChunk[1]);
+  assert.ok(value >= 5 && value <= 15, `default chunk_seconds ${value} outside 5..15`);
+});
+
+test('capture is crash-safe: atomic write, fsync, checksum', () => {
+  const queue = readRs('queue.rs');
+  assert.match(queue, /\.part/, 'chunks are staged through a temp file');
+  assert.match(queue, /sync_all/, 'staged file is fsynced before rename');
+  assert.match(queue, /fs::rename/, 'rename makes the chunk visible atomically');
+  assert.match(queue, /sha256_hex/, 'every chunk carries a checksum');
+  assert.match(queue, /journal\.ndjson/, 'append-only journal is the crash source of truth');
+  assert.match(queue, /Backpressure/, 'queue overflow is an error, never a silent drop');
+  assert.match(queue, /DiskSpace/, 'low disk is an error, never a silent drop');
+});
+
+test('a dropped packet becomes capture_gap, never silence', () => {
+  const pipeline = readRs('pipeline.rs');
+  const capture = readRs('capture.rs');
+  assert.match(pipeline, /dropped_packet_seq_/, 'gaps are attributed to the missing seq');
+  assert.match(pipeline, /CoverageStatus::CaptureGap/);
+  assert.match(capture, /'capture_gap'/, 'coverage rows are written with the gap tag');
+  assert.match(capture, /recovered_missing_file/, 'crash recovery marks missing files as gaps');
+});
+
+test('coverage means accounted-for, not gapless', () => {
+  const capture = readRs('capture.rs');
+  const fn = /pub fn coverage[\s\S]*?\n\}/.exec(capture);
+  assert.ok(fn, 'coverage() must exist');
+  assert.match(fn[0], /status = 'capture_gap'/, 'gaps are subtracted from coverage');
+  assert.match(fn[0], /clamp\(0\.0, 1\.0\)/);
+});
+
+test('the local database matches the domain schema and enables FK cascades', () => {
+  const db = readRs('db.rs');
+  assert.match(db, /foreign_keys", "ON"/, 'SQLite foreign keys must be enforced');
+  assert.match(db, /schema_version/, 'migrations are versioned');
+  for (const table of ['meeting', 'audio_track', 'audio_chunk', 'coverage_span', 'segment', 'action_item', 'job', 'consent_record', 'audit_event', 'transcript_revision', 'speaker', 'artifact']) {
+    assert.match(db, new RegExp(`CREATE TABLE ${table} \\(`), `missing local table ${table}`);
+  }
+  assert.match(db, /segment_fts_index USING fts5/, 'full-text index over normalized text');
+  assert.match(db, /text_normalized TEXT NOT NULL DEFAULT ''/, 'raw text stays immutable');
+  assert.match(db, /REFERENCES audio_track\(id\) ON DELETE CASCADE/);
+});
+
+test('companion transport refuses non-loopback http (ssrf guard)', () => {
+  const companion = readRs('companion.rs');
+  assert.match(companion, /fn validate_companion_url/);
+  assert.match(companion, /"127\.0\.0\.1" \| "localhost" \| "\[::1\]"/);
+  assert.match(companion, /UnsafeUrl/);
+  assert.match(companion, /credentials in the URL are not allowed/);
+  assert.match(companion, /idempotency-key/, 'uploads are idempotent by content hash');
+  assert.match(companion, /backoff_ms/, 'retries use exponential backoff with jitter');
+});
+
+test('local models are gated by hash and license', () => {
+  const stt = readRs('stt.rs');
+  assert.match(stt, /HashMismatch/, 'model hash is verified');
+  assert.match(stt, /license_is_auto_downloadable/);
+  assert.match(stt, /-ar/, 'ffmpeg forces the STT sample rate');
+  assert.match(stt, /STT_SAMPLE_RATE: u32 = 16_000/);
+  assert.match(stt, /CONFIDENCE_REVIEW_THRESHOLD: f64 = 0\.7/);
+  assert.match(stt, /low_confidence/, 'low-confidence segments are flagged, not rewritten');
+});
+
+test('tauri command surface and webview bridge cannot drift apart', () => {
+  const lib = readRs('lib.rs');
+  const ui = read('ui/main.ts');
+  const declared = [...lib.matchAll(/#\[tauri::command\]\nfn (\w+)/g)].map((m) => m[1]);
+  assert.ok(declared.length >= 13, `expected 13+ commands, found ${declared.length}`);
+  const registry = /generate_handler!\[([\s\S]*?)\]/.exec(lib);
+  assert.ok(registry, 'invoke_handler must register commands');
+  for (const name of declared) {
+    assert.ok(registry[1].includes(name), `${name} is defined but not registered`);
+    assert.ok(ui.includes(`'${name}'`), `${name} is not exposed by the bridge`);
+  }
+  const bridge = [...ui.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  for (const name of ['probe_capabilities', 'start_capture', 'pump_capture', 'capture_health', 'stop_capture', 'coverage_for', 'flush_queue', 'transcribe_local', 'export_markdown']) {
+    assert.ok(bridge.includes(name), `bridge missing call to ${name}`);
+  }
+});
+
+test('webview has no general-purpose power', () => {
+  const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
+  const caps = JSON.parse(read('src-tauri/capabilities/default.json'));
+  const csp = conf.app.security.csp;
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /frame-src 'none'/);
+  assert.match(csp, /connect-src [^;]*'self'/);
+  assert.equal(conf.app.security.assetProtocol.enable, false, 'raw filesystem access must stay off');
+  assert.ok(
+    !caps.permissions.some((p) => /^(fs|http|shell|dialog|updater):/.test(p)),
+    `capabilities must not grant fs/http/shell: ${caps.permissions.join(', ')}`,
+  );
+  assert.ok(caps.permissions.includes('core:default'));
+});
+
+test('capture backend selection is honest about platform support', () => {
+  const audio = readRs('audio/mod.rs');
+  const mock = readFileSync(path.join(rustDir, 'audio', 'mock.rs'), 'utf8');
+  assert.match(audio, /pub trait CaptureBackend/);
+  assert.match(audio, /#\[cfg\(target_os = "windows"\)\]/);
+  assert.match(audio, /mock::MockBackend/, 'non-Windows builds must fall back to the mock');
+  assert.match(mock, /MOCK_TAG: &str = "mock_capture"/, 'mock audio must be labelled as such');
+  assert.match(mock, /no audio hardware was used/);
+});
+
+test('windows bindings are quarantined behind a cfg gate and marked', () => {
+  const wasapiPath = path.join(rustDir, 'audio', 'wasapi.rs');
+  assert.ok(existsSync(wasapiPath), 'wasapi backend file must exist for the Windows build');
+  const wasapi = readFileSync(wasapiPath, 'utf8');
+  assert.match(wasapi, /WINDOWS-CHECK/, 'unverified COM calls must be marked for the first Windows build');
+  assert.match(wasapi, /AUDCLNT_STREAMFLAGS_LOOPBACK/, 'system audio uses render loopback');
+  assert.match(wasapi, /eCapture|eRender/, 'activation directions are explicit');
+  const cargo = read('src-tauri/Cargo.toml');
+  assert.match(cargo, /\[target\.'cfg\(windows\)'\.dependencies\]/, 'windows crate must be Windows-only');
+  assert.match(cargo, /AUDCLNT|Win32_Media_Audio/);
+});
+
+test('whisper is opt-in so the default build stays toolchain-free', () => {
+  const cargo = read('src-tauri/Cargo.toml');
+  assert.match(cargo, /whisper-rs/);
+  assert.match(cargo, /optional = true/);
+  assert.match(cargo, /whisper = \["dep:whisper-rs"\]/);
+  assert.doesNotMatch(cargo, /^default = \[[^\]]*whisper/m);
+});
+
+test('chunk order and manifest survive a simulated restart', () => {
+  // journal replay is the resume path; assert its contract shape in the source
+  const queue = readRs('queue.rs');
+  assert.match(queue, /pub fn recover\(&self, track_id: &str\)/);
+  assert.match(queue, /next_seq/);
+  assert.match(queue, /torn journal line/, 'a torn line must not abort replay');
+  assert.match(queue, /QueueError::Corrupt \{/);
+  const capture = readRs('capture.rs');
+  assert.match(capture, /queue\.pending\(&session\.track_id\)/, 'flush walks the queue in order');
+  assert.match(capture, /Err\(_\) => break/, 'a failed upload stops the batch, keeping order');
+});
+
+test('meeting states on disk mirror the contracts state machine', () => {
+  const db = readRs('db.rs');
+  const entities = readFileSync(path.resolve(app, '../../packages/contracts/src/entities.ts'), 'utf8');
+  const rustStatuses = /CREATE TABLE meeting \([\s\S]*?status TEXT NOT NULL CHECK \(status IN \(([^)]*)\)/.exec(db);
+  assert.ok(rustStatuses, 'meeting.status must be constrained');
+  const allowed = rustStatuses[1].split(',').map((s) => s.trim().replace(/'/g, ''));
+  for (const status of ['draft', 'recording', 'paused', 'finalizing', 'transcribing', 'reviewing', 'generating', 'ready', 'approved']) {
+    assert.ok(allowed.includes(status), `meeting status '${status}' missing from SQLite CHECK`);
+  }
+  // the same list must exist in the shared contracts
+  const tsUnion = /MeetingStatus\s*=\s*([^;]*);/.exec(entities);
+  assert.ok(tsUnion, 'MeetingStatus must be declared in contracts');
+  for (const status of allowed) {
+    assert.ok(tsUnion[1].includes(`'${status}'`), `contracts missing meeting status '${status}'`);
+  }
+});

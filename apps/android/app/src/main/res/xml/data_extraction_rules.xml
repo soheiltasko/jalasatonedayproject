@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="meeting-intel.db" />
+        <exclude domain="file" path="queue" />
+        <exclude domain="sharedpref" path="provider_prefs.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="provider_prefs.xml" />
+    </device-transfer>
+</data-extraction-rules>

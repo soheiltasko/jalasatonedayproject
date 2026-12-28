@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; frame-src 'none'" />
+    <title>ضبط جلسه — AI Meeting Intelligence</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <span class="dot" id="live-dot" aria-hidden="true"></span>
+        <h1>ضبط امن جلسه</h1>
+      </div>
+      <div class="clock"><span id="clock">۰۰:۰۰:۰۰</span><small id="clock-note">آماده</small></div>
+      <div class="actions">
+        <button id="btn-start" class="primary">شروع ضبط</button>
+        <button id="btn-stop" class="danger" disabled>پایان و بستن</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel" id="panel-source">
+        <h2>منبع صدا</h2>
+        <label class="row">
+          <span>مسیر ضبط</span>
+          <select id="kind">
+            <option value="mic">میکروفون (WASAPI capture)</option>
+            <option value="system">صدای سیستم (render loopback)</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>دستگاه</span>
+          <select id="device"></select>
+        </label>
+        <label class="row">
+          <span>عنوان جلسه</span>
+          <input id="title" type="text" placeholder="جلسه هفتگی تیم محصول" />
+        </label>
+        <label class="row">
+          <span>طول قطعه (۵ تا ۱۵ ثانیه)</span>
+          <input id="chunk" type="number" min="5" max="15" step="1" value="10" />
+        </label>
+      </section>
+
+      <section class="panel" id="panel-health">
+        <h2>سلامت ضبط</h2>
+        <dl class="grid">
+          <div><dt>وضعیت</dt><dd id="h-state">idle</dd></div>
+          <div><dt>ساعت نمونه</dt><dd id="h-rate">—</dd></div>
+          <div><dt>انحراف (ppm)</dt><dd id="h-drift">—</dd></div>
+          <div><dt>فریم‌های افتاده</dt><dd id="h-dropped">0</dd></div>
+          <div><dt>کلیپینگ</dt><dd id="h-clip">—</dd></div>
+          <div><dt>پوشش صدا</dt><dd id="h-coverage">۱۰۰٪</dd></div>
+          <div><dt>قطعات در صف</dt><dd id="h-pending">0</dd></div>
+          <div><dt>حجم صف</dt><dd id="h-bytes">0 B</dd></div>
+        </dl>
+        <div class="meter" aria-label="سطح صدا"><div class="meter-fill" id="meter"></div></div>
+        <p class="warn" id="health-note"></p>
+      </section>
+
+      <section class="panel" id="panel-companion">
+        <h2>همراه محلی (اختیاری)</h2>
+        <p class="hint">
+          فقط <code>127.0.0.1</code> یا <code>https</code> مجاز است. صدا تا زمان اتصال، روی همین
+          رایانه در صف بادوام می‌ماند و هیچ قطعه‌ای حذف نمی‌شود.
+        </p>
+        <label class="row">
+          <span>نشانی</span>
+          <input id="api-url" type="url" placeholder="http://127.0.0.1:8787" />
+        </label>
+        <label class="row">
+          <span>توکن جفت‌شدن</span>
+          <input id="api-token" type="password" autocomplete="off" />
+        </label>
+        <div class="actions">
+          <button id="btn-connect">ذخیره اتصال</button>
+          <button id="btn-flush">ارسال صف</button>
+          <button id="btn-model">پیاده‌سازی مدل محلی</button>
+        </div>
+        <p class="hint" id="companion-state">اتصال پیکربندی نشده — فقط محلی.</p>
+      </section>
+
+      <section class="panel wide" id="panel-log">
+        <h2>رویدادها</h2>
+        <ul id="log" class="log"></ul>
+      </section>
+    </main>
+
+    <footer class="bar foot">
+      <span id="caps">در حال بررسی قابلیت‌های این سیستم‌عامل…</span>
+      <button id="btn-export" class="ghost" disabled>خروجی Markdown</button>
+    </footer>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

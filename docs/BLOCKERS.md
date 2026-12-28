@@ -26,3 +26,26 @@
    شده و با تست واقعی HTTP بررسی شده؛ با این حال proxyهای میانی ممکن است buffering
    داشته باشند (`x-accel-buffering: no` تنظیم شده) و برای reconnect طولانی‌مدت
    `GET /v1/events/replay?cursor=` جایگزین موجود است.
+
+## محدودیت‌های ثبت‌شده در Phase 5 (کلاینت‌های native)
+
+10. **Rust/Kotlin کامپایل نشده‌اند:** در این sandbox `cargo`، `rustc`، `java`،
+    `gradle`، `kotlinc`، `sdkmanager` و `cmake` موجود نیستند (بررسی شد). بنابراین
+    `apps/desktop/src-tauri/**.rs` هرگز کامپایل/اجرا نشده و `apps/android/**.kt` هرگز
+    bytcode نشده است. اعتبار Phase 5 از دو مسیر می‌آید: (الف) تست‌های Node روی **قرارداد
+    سورس** (۱۶ + ۱۶) که نام فیلدها، تگ‌های wire، مسیرهای API، policy امنیتی و سطح
+    commandها را با `packages/contracts` و `services/api` مقایسه می‌کنند؛ (ب) مسیرهای
+    خالص منطقی که در `cargo test` روی هر پلتفرمی اجرا می‌شوند (queue/pipeline/db/
+    companion/stt/audio::mock).
+11. **`audio/wasapi.rs` عمداً unverified است:** فراخوانی‌های COM وابسته به نسخه
+    crate `windows` هستند و بدون هدف‌گیری روی Windows قابل‌تأیید نیستند؛ هر نقطه
+    حساس با `// WINDOWS-CHECK:` علامت خورده و در `docs/BUILD-DESKTOP.md` بند ۵
+    لیست شده است.مسیر capture در غیر ویندوز `audio/mock.rs` است که با برچسب
+    `mock_capture` کار می‌کند و هرگز خودش را صدای واقعی جا نمی‌زند.
+12. **no code signing / no installer tested:** `certificateThumbprint` خالی است،
+    NSIS/MSI ساخته و امضا نشده و روی ماشین واقعی نصب نشده.
+13. **وزن مدل و whisper.cpp در ریپو نیستند:** هم به دلیل حجم و هم لایسنس؛ بیلد
+    Android با stub (`MI_HAS_WHISPER=0`) و بیلد دسکتاپ بدون feature `whisper`
+    هر دو **صریحاً** گزارش «موتور محلی موجود نیست» می‌دهند (بخش ۱۶).
+14. **Gradle wrapper commit نشده:** jar باینری wrapper در sandbox قابل‌تولید نیست؛
+    `docs/BUILD-ANDROID.md` دستور `gradle wrapper --gradle-version 8.7` را می‌دهد.

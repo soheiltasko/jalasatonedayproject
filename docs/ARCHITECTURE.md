@@ -9,8 +9,8 @@
 ## ساختار Monorepo
 ```text
 apps/web                # React + Vite + TypeScript (RTL, PWA-ready)
-apps/desktop            # (اسکلت) Tauri 2 + Rust برای Windows
-apps/android            # (اسکلت) Kotlin + Jetpack Compose برای Android
+apps/desktop            # Tauri 2 + Rust برای Windows (WASAPI + صف بادوام + whisper.cpp)
+apps/android            # Kotlin + Jetpack Compose (AudioRecord + AudioPlaybackCapture)
 services/api            # (اختیاری) Fastify REST API (/v1)
 packages/contracts      # Entityها، State Machine، Schemaها و Validatorها
 packages/design-tokens  # توکن‌های طراحی Light/Dark و تایپوگرافی
@@ -22,8 +22,15 @@ docs/                   # مستندات، ADRها، Threat Model، Test Matrix�
 
 ## ذخیره داده محلی
 - **Web**: IndexedDB برای metadata و transcriptها؛ ذخیره صوت به صورت Blob در IndexedDB (با بررسی quota مرورگر).
-- **Desktop (هدف)**: SQLite محلی + فایل صوتی raw دست‌نخورده (WAV/FLAC).
-- **Android (هدف)**: SQLite/Room + فایل صوتی محلی با Foreground Service.
+- **Desktop**: SQLite محلی (migrations نسخه‌دار + FTS5) + فایل PCM/WAV دست‌نخورده زیر
+  `recordings/<track>/` و صف بادوام `queue/tracks/<track>/<seq>.pcm` با ژورنال ndjson.
+  موتور: `apps/desktop/src-tauri/src/{queue,pipeline,db,capture,companion,stt}.rs`.
+- **Android**: Room با همان نام ستون‌های قرارداد (`AudioChunkRow`, `CoverageSpanRow`, …) +
+  `CaptureQueue` معادل دسکتاپ؛ ضبط در Foreground Service (نوتیفیکیشن دائمی = سیگنال
+  رضایت) و همگام‌سازی با `Idempotency-Key = sha256(chunk)`.
+- **هر دو**: coverage ledger از همان manifest ساخته می‌شود؛ شکاف ضبط هرگز silence نیست
+  (بخش ۶.۵). جزئیات: `docs/adr/0003-desktop-capture-stack.md` و
+  `docs/adr/0004-android-capture-stack.md`.
 
 ## همکار محلی (`services/api`) — Phase 4
 لایه‌ها (وابستگی فقط به سمت پایین، مطابق اصول بالا):

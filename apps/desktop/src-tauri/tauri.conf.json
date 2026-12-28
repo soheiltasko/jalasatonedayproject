@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AI Meeting Intelligence",
+  "version": "0.1.0",
+  "identifier": "com.meetingintel.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev:ui",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build:ui",
+    "frontendDist": "../dist-ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "AI Meeting Intelligence — ضبط امن جلسات",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 620,
+        "resizable": true,
+        "center": true,
+        "theme": "Dark"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'",
+      "freezePrototype": true,
+      "assetProtocol": {
+        "enable": false,
+        "scope": []
+      }
+    },
+    "withGlobalTauri": true
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "publisher": "Meeting Intelligence",
+    "license": "UNLICENSED",
+    "copyright": "© 2026 Meeting Intelligence",
+    "category": "Productivity",
+    "language": "fa",
+    "shortDescription": "ضبط و صورت‌جلسه امن جلسات",
+    "longDescription": "Record meeting audio locally, transcribe with whisper.cpp and produce evidence-backed minutes. No audio leaves the machine unless you enable a cloud provider.",
+    "resources": [
+      "icons/icon.ico"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "wix": {
+        "language": [
+          "en-US"
+        ]
+      },
+      "nsis": {
+        "languages": [
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installMode": "currentUser"
+      }
+    },
+    "externalBin": [],
+    "fileAssociations": [
+      {
+        "ext": [
+          "wav",
+          "flac",
+          "mp3",
+          "m4a",
+          "webm"
+        ],
+        "name": "Meeting audio",
+        "role": "Viewer"
+      }
+    ]
+  },
+  "plugins": {}
+}

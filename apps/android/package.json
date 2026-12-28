@@ -1,0 +1,13 @@
+{
+  "name": "@meeting-intel/android",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Android client: foreground capture service, AudioPlaybackCapture, Room store, companion sync",
+  "scripts": {
+    "build": "node scripts/verify-project.mjs",
+    "test": "node --test test/*.test.mjs",
+    "gradle:test": "gradle -p . testDebugUnitTest",
+    "gradle:assemble": "gradle -p . assembleDebug"
+  }
+}

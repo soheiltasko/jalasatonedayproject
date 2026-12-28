@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">AI Meeting Intelligence</string>
+    <string name="notif_channel_recording">ضبط جلسه</string>
+    <string name="notif_channel_sync">همگام‌سازی</string>
+    <string name="notif_recording_title">در حال ضبط جلسه</string>
+    <string name="notif_recording_body">%1$s · %2$d قطعه در صف</string>
+    <string name="notif_paused_title">ضبط متوقف شده</string>
+    <string name="notif_sync_title">همگام‌سازی با رایانه</string>
+    <string name="notif_sync_body">%1$d قطعه در انتظار ارسال</string>
+    <string name="perm_mic_needed">برای ضبط، اجازه میکروفون لازم است</string>
+    <string name="start_capture">شروع ضبط</string>
+    <string name="stop_capture">پایان و بستن جلسه</string>
+    <string name="capture_system">ضبط صدای سیستم</string>
+    <string name="companion_url">نشانی همراه محلی</string>
+    <string name="companion_token">توکن جفت‌شدن</string>
+    <string name="queue_pending">صف آفلاین</string>
+    <string name="coverage">پوشش ضبط</string>
+    <string name="model_not_ready">موتور تبدیل گفتار محلی در این بیلد موجود نیست</string>
+    <string name="meeting_review">بازبینی و صورت‌جلسه</string>
+    <string name="action_pause">توقف موقت</string>
+    <string name="action_resume">ادامه</string>
+    <string name="consent_notice">همه حاضران باید از ضبط آگاه باشند</string>
+    <string name="gap_warning">شکاف ضبط ثبت شد — پوشش کمتر از ۱۰۰٪</string>
+    <string name="disk_warning">فضای دیسک کم است؛ ضبط ادامه دارد اما صف پر می‌شود</string>
+    <string name="btn_export">خروجی Markdown</string>
+    <string name="btn_reconnect">اتصال مجدد</string>
+</resources>

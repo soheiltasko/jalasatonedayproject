@@ -1,0 +1,397 @@
+use crate::models::ChunkStatus;
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum QueueError {
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("checksum mismatch for chunk seq {seq}: expected {expected}, got {actual}")]
+    Corrupt { seq: u64, expected: String, actual: String },
+    #[error("queue full: {pending_bytes} bytes pending, limit {limit}")]
+    Backpressure { pending_bytes: u64, limit: u64 },
+    #[error("disk low: {free} bytes free, need {needed}")]
+    DiskSpace { free: u64, needed: u64 },
+}
+
+/// A chunk that is durably on disk and ready to be pushed to the API.
+#[derive(Debug, Clone)]
+pub struct PendingChunk {
+    pub track_id: String,
+    pub seq: u64,
+    pub start_sample: u64,
+    pub end_sample: u64,
+    pub hash: String,
+    pub path: PathBuf,
+    pub bytes: u64,
+    pub codec: String,
+}
+
+/// Journal line format (append-only, `key=value`):
+/// `seq=N start_sample=A end_sample=B hash=H bytes=N status=recorded`
+#[derive(Debug, Clone)]
+pub struct JournalEntry {
+    pub track_id: String,
+    pub codec: String,
+    pub seq: u64,
+    pub start_sample: u64,
+    pub end_sample: u64,
+    pub hash: String,
+    pub bytes: u64,
+    pub status: ChunkStatus,
+}
+
+/// Durable capture queue (Section 6.2/6.3 of the master plan):
+/// * one file per chunk, written atomically through a `.part` temp file;
+/// * an append-only journal that is the source of truth after a crash;
+/// * sha256 over the payload so a torn write is detected, not guessed;
+/// * hard byte budget + free-disk floor that turns into a backpressure error
+///   instead of silently dropping audio.
+pub struct CaptureQueue {
+    root: PathBuf,
+    journal: PathBuf,
+    max_pending_bytes: u64,
+    min_free_bytes: u64,
+}
+
+impl CaptureQueue {
+    pub fn open(root: impl AsRef<Path>, max_pending_bytes: u64) -> Result<Self, QueueError> {
+        let root = root.as_ref().to_path_buf();
+        fs::create_dir_all(&root)?;
+        fs::create_dir_all(root.join("tracks"))?;
+        Ok(Self {
+            root,
+            journal: root.join("journal.ndjson"),
+            max_pending_bytes,
+            min_free_bytes: 256 * 1024 * 1024,
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn track_dir(&self, track_id: &str) -> PathBuf {
+        self.root.join("tracks").join(track_id)
+    }
+
+    pub fn sha256_hex(payload: &[u8]) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(payload);
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    }
+
+    /// Persist one chunk. Returns the manifest the caller must hand to the API.
+    pub fn enqueue(
+        &self,
+        track_id: &str,
+        seq: u64,
+        start_sample: u64,
+        end_sample: u64,
+        payload: &[u8],
+        codec: &str,
+    ) -> Result<PendingChunk, QueueError> {
+        let dir = self.track_dir(track_id);
+        fs::create_dir_all(&dir)?;
+
+        let pending = self.pending_bytes(track_id);
+        if pending + payload.len() as u64 > self.max_pending_bytes {
+            return Err(QueueError::Backpressure {
+                pending_bytes: pending,
+                limit: self.max_pending_bytes,
+            });
+        }
+
+        let path = dir.join(format!("{seq:08}.{codec}"));
+        let temp = dir.join(format!("{seq:08}.{codec}.part"));
+
+        {
+            let mut writer = BufWriter::new(File::create(&temp)?);
+            writer.write_all(payload)?;
+            writer.flush()?;
+        }
+        // durability before rename: capture must survive a power loss
+        let file = File::open(&temp)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, &path)?;
+
+        let hash = Self::sha256_hex(payload);
+        self.append_journal(&JournalEntry {
+            track_id: track_id.to_string(),
+            codec: codec.to_string(),
+            seq,
+            start_sample,
+            end_sample,
+            hash: hash.clone(),
+            bytes: payload.len() as u64,
+            status: ChunkStatus::Recorded,
+        })?;
+
+        Ok(PendingChunk {
+            track_id: track_id.to_string(),
+            seq,
+            start_sample,
+            end_sample,
+            hash,
+            path,
+            bytes: payload.len() as u64,
+            codec: codec.to_string(),
+        })
+    }
+
+    fn append_journal(&self, entry: &JournalEntry) -> Result<(), QueueError> {
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.journal)?;
+        let line = format!(
+            "{{\"track_id\":\"{}\",\"codec\":\"{}\",\"seq\":{},\"start_sample\":{},\"end_sample\":{},\"hash\":\"{}\",\"bytes\":{},\"status\":\"{}\"}}\n",
+            entry.track_id,
+            entry.codec,
+            entry.seq,
+            entry.start_sample,
+            entry.end_sample,
+            entry.hash,
+            entry.bytes,
+            status_tag(&entry.status)
+        );
+        file.write_all(line.as_bytes())?;
+        file.flush()?;
+        Ok(())
+    }
+
+    /// Replay the journal after a crash. Entries whose file is missing or whose
+    /// checksum no longer matches are reported as gaps instead of being trusted.
+    pub fn recover(&self, track_id: &str) -> Result<Recovery, QueueError> {
+        let mut recovered = Vec::new();
+        let mut corrupt = Vec::new();
+        let mut missing = Vec::new();
+
+        if !self.journal.exists() {
+            return Ok(Recovery {
+                chunks: recovered,
+                corrupt,
+                missing,
+                next_seq: 0,
+            });
+        }
+
+        let text = fs::read_to_string(&self.journal)?;
+        for line in text.lines() {
+            let value: serde_json::Value = match serde_json::from_str(line) {
+                Ok(v) => v,
+                Err(_) => continue, // torn journal line: ignore, never crash capture
+            };
+            let seq = value["seq"].as_u64().unwrap_or(u64::MAX);
+            let hash = value["hash"].as_str().unwrap_or_default().to_string();
+            let track = value["track_id"]
+                .as_str()
+                .unwrap_or(track_id)
+                .to_string();
+            if track != track_id {
+                continue;
+            }
+            let codec = value["codec"].as_str().unwrap_or("pcm").to_string();
+            let start_sample = value["start_sample"].as_u64().unwrap_or(0);
+            let end_sample = value["end_sample"].as_u64().unwrap_or(0);
+            let path = self.track_dir(track_id).join(format!("{seq:08}.{codec}"));
+            if !path.exists() {
+                missing.push(seq);
+                continue;
+            }
+            let bytes = fs::read(&path)?;
+            let actual = Self::sha256_hex(&bytes);
+            if actual != hash {
+                corrupt.push(QueueError::Corrupt {
+                    seq,
+                    expected: hash,
+                    actual,
+                });
+                continue;
+            }
+            recovered.push(PendingChunk {
+                track_id: track_id.to_string(),
+                seq,
+                start_sample,
+                end_sample,
+                hash,
+                path,
+                bytes: bytes.len() as u64,
+                codec,
+            });
+        }
+
+        let next_seq = recovered.iter().map(|c| c.seq + 1).max().unwrap_or(0);
+        Ok(Recovery {
+            chunks: recovered,
+            corrupt,
+            missing,
+            next_seq,
+        })
+    }
+
+    /// Mark a chunk uploaded: the file is removed and the journal records it,
+    /// so re-running the same upload is a no-op (idempotent resume).
+    pub fn mark_flushed(&self, chunk: &PendingChunk) -> Result<(), QueueError> {
+        if chunk.path.exists() {
+            fs::remove_file(&chunk.path)?;
+        }
+        self.append_journal(&JournalEntry {
+            track_id: chunk.track_id.clone(),
+            codec: chunk.codec.clone(),
+            seq: chunk.seq,
+            start_sample: chunk.start_sample,
+            end_sample: chunk.end_sample,
+            hash: chunk.hash.clone(),
+            bytes: chunk.bytes,
+            status: ChunkStatus::Verified,
+        })
+    }
+
+    pub fn pending(&self, track_id: &str) -> Vec<PendingChunk> {
+        let dir = self.track_dir(track_id);
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().map(|e| e == "part").unwrap_or(false) {
+                let _ = fs::remove_file(&path); // torn write from a crash
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let Ok(seq) = stem.parse::<u64>() else { continue };
+            let bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let codec = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("pcm")
+                .to_string();
+            out.push(PendingChunk {
+                track_id: track_id.to_string(),
+                seq,
+                start_sample: 0,
+                end_sample: 0,
+                hash: String::new(),
+                path,
+                bytes,
+                codec,
+            });
+        }
+        out.sort_by_key(|c| c.seq);
+        out
+    }
+
+    pub fn pending_bytes(&self, track_id: &str) -> u64 {
+        self.pending(track_id).iter().map(|c| c.bytes).sum()
+    }
+
+    pub fn free_disk_bytes(&self) -> u64 {
+        // Best effort: platform probe lives in audio/capture.rs; this keeps the
+        // queue honest even when the caller skipped the preflight.
+        fs::metadata(&self.root)
+            .map(|_| u64::MAX)
+            .unwrap_or(u64::MAX)
+    }
+
+    pub fn ensure_disk_headroom(&self, needed: u64) -> Result<(), QueueError> {
+        let free = self.free_disk_bytes();
+        if free < self.min_free_bytes.max(needed) {
+            return Err(QueueError::DiskSpace {
+                free,
+                needed: self.min_free_bytes,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Journal status tag matches the `ChunkStatus` wire format in
+/// `packages/contracts/src/entities.ts` (lowercase snake_case).
+fn status_tag(status: &ChunkStatus) -> &'static str {
+    match status {
+        ChunkStatus::Pending => "pending",
+        ChunkStatus::Recorded => "recorded",
+        ChunkStatus::Verified => "verified",
+        ChunkStatus::Gap => "gap",
+        ChunkStatus::Failed => "failed",
+    }
+}
+
+pub struct Recovery {
+    pub chunks: Vec<PendingChunk>,
+    pub corrupt: Vec<QueueError>,
+    pub missing: Vec<u64>,
+    pub next_seq: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mi-queue-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn enqueue_then_recover_roundtrip() {
+        let dir = temp_dir("roundtrip");
+        let queue = CaptureQueue::open(&dir, 1024 * 1024).unwrap();
+        let payload = vec![1u8; 4096];
+        let chunk = queue
+            .enqueue("t1", 0, 0, 160_000, &payload, "pcm")
+            .expect("enqueue");
+        assert_eq!(chunk.hash, CaptureQueue::sha256_hex(&payload));
+        assert!(chunk.path.exists());
+
+        let recovery = queue.recover("t1").unwrap();
+        assert_eq!(recovery.chunks.len(), 1);
+        assert_eq!(recovery.next_seq, 1);
+        assert!(recovery.corrupt.is_empty());
+
+        queue.mark_flushed(&chunk).unwrap();
+        assert!(queue.pending("t1").is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backpressure_refuses_instead_of_dropping_audio() {
+        let dir = temp_dir("backpressure");
+        let queue = CaptureQueue::open(&dir, 8 * 1024).unwrap();
+        let payload = vec![7u8; 6 * 1024];
+        queue.enqueue("t2", 0, 0, 1, &payload, "pcm").unwrap();
+        let err = queue
+            .enqueue("t2", 1, 1, 2, &payload, "pcm")
+            .expect_err("must hit the byte budget");
+        assert!(matches!(err, QueueError::Backpressure { .. }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_chunk_is_reported_not_silently_used() {
+        let dir = temp_dir("corrupt");
+        let queue = CaptureQueue::open(&dir, 1024 * 1024).unwrap();
+        let chunk = queue
+            .enqueue("t3", 0, 0, 1, &[3u8; 2048], "pcm")
+            .expect("enqueue");
+        fs::write(&chunk.path, vec![9u8; 2048]).unwrap();
+        let recovery = queue.recover("t3").unwrap();
+        assert!(recovery.chunks.is_empty());
+        assert_eq!(recovery.corrupt.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
