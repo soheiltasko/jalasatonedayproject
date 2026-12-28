@@ -125,10 +125,9 @@ impl CompanionClient {
             .timeout(self.timeout);
 
             let response = match body.clone() {
-                Some(value) => {
-                    request = request.set("content-type", "application/json");
-                    request.send_json(value)
-                }
+                Some(value) => request
+                    .set("content-type", "application/json")
+                    .send_json(value),
                 None => request.call(),
             };
 

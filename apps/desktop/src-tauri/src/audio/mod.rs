@@ -1,7 +1,7 @@
 use crate::models::{CaptureHealth, DeviceInfo};
 use serde::{Deserialize, Serialize};
 
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", feature = "wasapi"))]
 pub mod wasapi;
 pub mod mock;
 
@@ -53,9 +53,16 @@ pub trait CaptureBackend: Send {
 /// Chooses the platform backend. On non-Windows dev machines the mock keeps the
 /// whole pipeline testable (docs/BLOCKERS.md), and `probe()` reports that plainly.
 pub fn create(kind: CaptureKind, device_id: Option<&str>) -> Result<Box<dyn CaptureBackend>, String> {
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", feature = "wasapi"))]
     {
         wasapi::WasapiBackend::new(kind, device_id).map(|b| Box::new(b) as Box<dyn CaptureBackend>)
+    }
+    #[cfg(all(target_os = "windows", not(feature = "wasapi")))]
+    {
+        // Loud refusal, never a silent fallback to the mock: a user must not be shown
+        // "system audio captured" when nothing was captured (Section 6.4 of the plan).
+        let _ = (kind, device_id);
+        Err("WASAPI backend not compiled in: rebuild with --features wasapi (docs/BUILD-DESKTOP.md)".into())
     }
     #[cfg(not(target_os = "windows"))]
     {

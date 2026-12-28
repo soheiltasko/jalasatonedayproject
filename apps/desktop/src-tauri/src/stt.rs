@@ -263,7 +263,7 @@ mod tests {
         std::fs::write(&path, b"abc").unwrap();
         let m = manifest("MIT", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert!(verify(&m, &path).is_ok());
-        let bad = manifest("MIT", "00".repeat(32));
+        let bad = manifest("MIT", &"00".repeat(32));
         let err = verify(&bad, &path).unwrap_err();
         assert!(matches!(err, SttError::HashMismatch { .. }));
         std::fs::remove_dir_all(&dir).ok();

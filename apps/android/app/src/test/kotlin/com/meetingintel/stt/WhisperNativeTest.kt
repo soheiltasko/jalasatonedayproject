@@ -35,7 +35,7 @@ class WhisperNativeTest {
 
     @Test
     fun pcmBytesBecomeEngineSamples() {
-        val pcm = byteArrayOf(0, 0, 0x00, 0x40, 0xFF, 0x7F)
+        val pcm = byteArrayOf(0, 0, 0x00, 0x40, 0xFF.toByte(), 0x7F)
         val shorts = WhisperNative.shortsFromPcm(pcm)
         assertEquals(3, shorts.size)
         assertEquals(0, shorts[0].toInt())

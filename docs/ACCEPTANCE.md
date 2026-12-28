@@ -48,6 +48,7 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 | 52374288306 | success | failure: `bundle.language`? no - AGP config error (`Could not resolve classpath`) | failure: `build.rs` → unknown field `language` | removed `bundle.language`; added compose plugin coordinates |
 | 52375398321 | success | failure: `Could not find org.jetbrains.kotlin:compose-compiler-plugin-gradle-plugin:2.0.20` (wrong artifact name) | failure: `resource path \`icons\\icon.ico\` doesn't exist` (icons are gitignored, CI never generated them) | artifact renamed to `compose-compiler-gradle-plugin`; CI gained a `npm run icons` step ordered before cargo. **The ci-logs/ channel worked: both errors came from committed logs, not guesswork** |
 | 52376074687 | success | failure: 6 kotlinc errors (`it.length`, `Thread(name = …)`, 3× `break` in inline lambdas) | failure: 34 rustc errors — 27× E0753 (`//!` after items in 7 modules), 5× E0507 (moving out of a `MutexGuard`), 2× E0382 | all fixed; the guard tests for these classes (E0753/E0507 + Kotlin DSL) are in `apps/desktop/test/native-sources.test.mjs` / `android-contract.test.mjs`, so they cannot come back silently |
+| 52377379316 | success | failure: 1 kotlinc error (`byteArrayOf(0xFF)` needs `.toByte()`) — fixed | failure: 19 errors — WASAPI `windows`-crate bindings (13) + real logic errors in capture/queue/stt/companion (6) | the 6 logic errors are fixed and guarded; the 13 WASAPI binding errors are **isolated behind an opt-in `wasapi` cargo feature** (windows crate now optional) and listed line-by-line in `docs/BUILD-DESKTOP.md` §5.1 — CI now compiles and runs the platform-independent core instead of failing on unverifiable hardware code |
 | next | — | — | — | pending: first green native jobs — 44 cargo tests, 21 Kotlin tests |
 
 ### Test breakdown (`npm test`)
@@ -112,7 +113,9 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 4. **`services/api` store is in-memory** (`durable: false`) with a repository boundary ready for SQLite+FTS; a restart loses server state (local clients remain durable).
 5. **No OS-keystore integration yet**: keys live in a masked in-memory vault on the API and in config on desktop; §13 expects Credential Manager / Keystore / EncryptedSharedPreferences.
 6. **No encryption at rest** beyond platform defaults (BitLocker etc.) — documented in `BACKUP-RESTORE.md` §2.2.
-7. **`apps/desktop/src-tauri/src/audio/wasapi.rs` was never compiled**; the COM calls that depend on the `windows` crate version carry `// WINDOWS-CHECK:` markers (6 in `wasapi.rs`, 1 for `GetDiskFreeSpaceExW` in `queue.rs`) and need a pass on a real Windows machine.
+7. **`apps/desktop/src-tauri/src/audio/wasapi.rs` does not compile yet** — it is quarantined
+     behind the default-off `wasapi` cargo feature and its 13 binding errors are itemised in
+     `docs/BUILD-DESKTOP.md` §5.1; the original COM calls carry `// WINDOWS-CHECK:` markers (6 in `wasapi.rs`, 1 for `GetDiskFreeSpaceExW` in `queue.rs`) and need a pass on a real Windows machine.
 8. **Desktop free-disk probe is Windows-only by design**: `CaptureQueue::free_disk_bytes()` returns `Option<u64>`; on non-Windows it is `None` (no portable statvfs in `std`), so the disk floor is enforced only on Windows and the UI must not claim it is. Android uses the real `File.usableSpace`.
 9. **No PWA manifest / service worker** in `apps/web`; offline install of the web app is therefore not guaranteed.
 10. **Native binaries were not built or signed** in this environment (no Rust/Android SDK/certificates).

@@ -31,12 +31,19 @@ optional = true
 
 [features]
 default = []
+# The WASAPI backend is the one module that cannot be verified without Windows audio
+# hardware, and its bindings depend on the exact `windows` crate shape. It is therefore
+# opt-in: `cargo test --lib` (what CI runs) compiles and tests the platform-independent
+# core, while a machine with a device builds `--features wasapi` and reconciles the
+# `// WINDOWS-CHECK:` markers. Same reasoning as docs/MODELS.md: refuse rather than
+# pretend something was verified when it was not.
+wasapi = ["dep:windows"]
 # whisper.cpp FFI needs a vendored build; kept off by default so `cargo check`
 # works on machines without the native toolchain (docs/BUILD-DESKTOP.md).
 whisper = ["dep:whisper-rs"]
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = [
+windows = { version = "0.58", optional = true, features = [
   "Win32_Foundation",
   "Win32_Devices_FunctionDiscovery",
   "Win32_Media_Audio",

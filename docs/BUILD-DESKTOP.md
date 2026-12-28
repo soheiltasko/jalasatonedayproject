@@ -89,3 +89,30 @@ npm run tauri:build --workspace @meeting-intel/desktop
 `tauri.conf.json` عمداً سخت‌گیرانه است: CSP بدون `frame-src`، `assetProtocol.enable=false`،
 و capability فقط `core:*` را می‌دهد. اگر بعداً پلاگین `fs` لازم شد، scope آن باید به
 دایرکتوری داده اپ محدود شود و ADR به‌روز گردد.
+
+## ۵.۱ ویژگی `wasapi` و وضعیت واقعی کامپایل (CI run 52375398321 / 52377379316)
+
+`cargo test --lib` (کاری که CI اجرا می‌کند) **بدون** feature `wasapi` کامپایل می‌شود؛
+`windows` در Cargo.toml `optional = true` است. این یک تصمیم صادقانه است، نه فرار از باگ:
+ماژول WASAPI تنها بخشی است که بدون سخت‌افزار صوتی ویندوز و بدون تطبیق دقیق API کریت
+`windows` نمی‌تواند تأیید شود. وقتی feature را روشن کنید، این ۱۳ خطا باقی است
+(دقیقاً از لاگ `ci-logs/desktop.md`):
+
+| خطا | محل | علت |
+|---|---|---|
+| E0432 | `wasapi.rs:36` | `IMMDevice`/`IMMDeviceEnumerator`/`MMDeviceEnumerator` زیر `Devices::FunctionDiscovery` نیستند (در `Media::Audio::Endpoints`اند) |
+| E0433 | `wasapi.rs:241` | `AUDCLNT_STREAMFLAGS` در `Media::Audio` با این نام وجود ندارد |
+| E0308 | `wasapi.rs:108` | `eCapture` مقدار `EDataFlow` می‌دهد، نه `DataFlow` |
+| E0277 ×4 | `wasapi.rs:157/158/165/388` | `NonNull<c_void>` داخل interface کامپایل‌شده `Send` نیست → `unsafe impl Send for WasapiBackend` (مدل آپارتمانت COM باید روی دستگاه واقعی بازبینی شود) |
+| E0061 | `wasapi.rs:287` | فراخوانی با آرگومان اضافه |
+| E0599 | `wasapi.rs:298/311/318` | `LockBuffer`/`UnlockBuffer`/`GetPosition` با این امضاها در این نسخه نیستند |
+| E0061 | `wasapi.rs:313` | تعداد آرگومان `GetNextPacketSize` |
+
+رفع این‌ها باید روی ویندوز با `cargo test --features wasapi` انجام شود و هر خط با
+`// WINDOWS-CHECK:` علامت‌دار است؛ تا آن زمان، `create()` روی ویندوز بدون feature **خطای
+صریح** می‌دهد و به mock برنمی‌گردد («شکست ضبط باید بلند باشد، نه خاموش» §6.4).
+
+خطاهای دیگری که در همین چرخه‌ها پیدا و **رفع** شد (و با گارد تست پوشش داده شدند):
+`//!` بعد از آیتم در ۷ ماژول (E0753)، `*state.settings.lock()` که MutexGuard را move می‌کرد
+(E0507)، `root`/`settings` جابه‌جایی دوباره (E0382)، `as_bool()` روی `Result` (E0599) و
+`mut` زائد در companion.

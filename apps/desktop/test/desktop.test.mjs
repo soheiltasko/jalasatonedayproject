@@ -183,7 +183,7 @@ test('capture backend selection is honest about platform support', () => {
   const audio = readRs('audio/mod.rs');
   const mock = readFileSync(path.join(rustDir, 'audio', 'mock.rs'), 'utf8');
   assert.match(audio, /pub trait CaptureBackend/);
-  assert.match(audio, /#\[cfg\(target_os = "windows"\)\]/);
+  assert.match(audio, /cfg\(all\(target_os = "windows", feature = "wasapi"\)\)/, 'the real backend must be gated by OS and feature');
   assert.match(audio, /mock::MockBackend/, 'non-Windows builds must fall back to the mock');
   assert.match(mock, /MOCK_TAG: &str = "mock_capture"/, 'mock audio must be labelled as such');
   assert.match(mock, /no audio hardware was used/);
@@ -193,6 +193,15 @@ test('windows bindings are quarantined behind a cfg gate and marked', () => {
   const wasapiPath = path.join(rustDir, 'audio', 'wasapi.rs');
   assert.ok(existsSync(wasapiPath), 'wasapi backend file must exist for the Windows build');
   const wasapi = readFileSync(wasapiPath, 'utf8');
+  // Feature gate: CI runs `cargo test --lib`, which must compile without the unverified
+  // backend, and the binding errors are recorded rather than hidden (run 52377379316).
+  const cargoManifest = read('src-tauri/Cargo.toml');
+  assert.match(cargoManifest, /wasapi = \["dep:windows"\]/, 'wasapi must be an opt-in cargo feature');
+  assert.match(cargoManifest, /windows = \{ version = "0\.58", optional = true/, 'the windows crate must be optional');
+  assert.equal(/^default = \[.*wasapi.*\]/m.test(cargoManifest), false, 'default features must not include wasapi');
+  const audioMod = readRs(path.join('audio', 'mod.rs'));
+  assert.match(audioMod, /#\[cfg\(all\(target_os = "windows", not\(feature = "wasapi"\)\)\)\]/, 'windows without the feature needs an explicit arm');
+  assert.match(audioMod, /WASAPI backend not compiled in/, 'the refusal must be loud, not a silent mock fallback');
   assert.match(wasapi, /WINDOWS-CHECK/, 'unverified COM calls must be marked for the first Windows build');
   assert.match(wasapi, /AUDCLNT_STREAMFLAGS_LOOPBACK/, 'system audio uses render loopback');
   assert.match(wasapi, /eCapture|eRender/, 'activation directions are explicit');

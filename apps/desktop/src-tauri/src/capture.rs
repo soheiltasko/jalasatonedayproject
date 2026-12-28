@@ -56,7 +56,9 @@ impl AppState {
             companion: Mutex::new(None),
             session: Mutex::new(None),
         };
-        ensure_workspace(&state.db.lock().map_err(|e| e.to_string())?)?;
+        let db_guard = state.db.lock().map_err(|e| e.to_string())?;
+        ensure_workspace(&*db_guard)?;
+        drop(db_guard);
         Ok(state)
     }
 
@@ -307,7 +309,9 @@ pub fn pump(state: &AppState) -> Result<usize, String> {
     if packets.is_empty() {
         return Ok(0);
     }
-    drain_packets(state, &packets)
+    // pump() reports how many chunks were produced; drain_packets returns their seqs.
+    let produced = drain_packets(state, &packets)?;
+    Ok(produced.len())
 }
 
 pub fn list_devices(kind: CaptureKind) -> Result<Vec<DeviceInfo>, String> {
@@ -396,7 +400,9 @@ pub fn capture_health(state: &AppState) -> CaptureHealth {
     let queue_guard = state.queue.lock().ok();
     let session_guard = state.session.lock().ok();
     let mut health = base;
-    if let (Some(Some(queue)), Some(Some(session))) = (queue_guard.as_ref(), session_guard.as_ref()) {
+    let queue_slot = queue_guard.as_ref().and_then(|guard| guard.as_ref());
+    let session_slot = session_guard.as_ref().and_then(|guard| guard.as_ref());
+    if let (Some(queue), Some(session)) = (queue_slot, session_slot) {
         let pending = queue.pending(&session.track_id);
         health.pending_chunks = pending.len() as u32;
         health.pending_bytes = pending.iter().map(|c| c.bytes).sum();

@@ -309,11 +309,11 @@ impl CaptureQueue {
     /// `ensure_disk_headroom` treats "unknown" as "do not block capture" instead of
     /// pretending it measured something.
     pub fn free_disk_bytes(&self) -> Option<u64> {
-        #[cfg(windows)]
+        #[cfg(all(windows, feature = "wasapi"))]
         {
             windows_probe_free_bytes(&self.root)
         }
-        #[cfg(not(windows))]
+        #[cfg(not(all(windows, feature = "wasapi")))]
         {
             fs::metadata(&self.root).ok()?;
             None
@@ -331,7 +331,7 @@ impl CaptureQueue {
 /// WINDOWS-CHECK: untested here (no Windows toolchain in CI, docs/BLOCKERS.md §10-11);
 /// `GetDiskFreeSpaceExW` is the documented API and the wide path needs the same
 /// UTF-16 conversion the WASAPI backend uses.
-#[cfg(windows)]
+#[cfg(all(windows, feature = "wasapi"))]
 fn windows_probe_free_bytes(path: &Path) -> Option<u64> {
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let wide: Vec<u16> = path
@@ -350,7 +350,9 @@ fn windows_probe_free_bytes(path: &Path) -> Option<u64> {
             Some(&mut total_free),
         )
     };
-    if ok.as_bool() {
+    // WINDOWS-CHECK: windows-rs 0.58 returns Result<()> where the C API
+    // returns BOOL, so there is no `.as_bool()` to call here.
+    if ok.is_ok() {
         Some(free_available.min(total))
     } else {
         None

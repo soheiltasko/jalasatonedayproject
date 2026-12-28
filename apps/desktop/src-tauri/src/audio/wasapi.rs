@@ -13,6 +13,12 @@
 //! (REFTIME, 100 ns units) rather than trusting packet sizes.
 //!
 //! ## Verification status (important)
+//!
+//! This module is behind the cargo feature `wasapi` (default **off**), because as of CI run
+//! 52377379316 it is the only part of the crate that does not compile: `cargo test --features
+//! wasapi` still reports 13 `windows`-crate binding errors (see `docs/BUILD-DESKTOP.md` §5.1
+//! for the exact list). `cargo test --lib`, which CI runs, exercises everything else.
+//! Enabling the feature is a deliberate act that must be followed by the reconciliation below.
 //! This module **has not been compiled** in the Linux build sandbox — there is no
 //! Windows toolchain and no audio hardware here (`docs/BLOCKERS.md`). The call
 //! sequence follows the documented WASAPI contract, but on the first Windows
@@ -63,6 +69,13 @@ pub struct WasapiBackend {
     device_id: Option<String>,
     device_name: Option<String>,
 }
+
+// WINDOWS-CHECK: the COM interfaces are apartment-initialised on the capture thread; a
+// `#[tokio]`-free Tauri command still boxes the backend and moves it between threads, which is
+// what the `NonNull<c_void>` inside `IMMDevice` refuses by default. The unsafe impl below is the
+// conventional way to carry that pointer, but it is only sound when one thread owns the
+// apartment at a time — the first `--features wasapi` build must confirm the threading model.
+unsafe impl Send for WasapiBackend {}
 
 #[derive(Clone, Copy)]
 struct MixFormat {
