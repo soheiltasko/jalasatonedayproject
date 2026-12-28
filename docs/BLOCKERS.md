@@ -59,7 +59,7 @@
     (بخش ۱۳ سند مادر آن را خواسته).
 16. **CI فقط بخشی سبز است:** در [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
     job نود روی runner واقعی (`ubuntu-latest`, run 52372139548) **سبز** شد: `npm ci` → build →
-    typecheck → ۱۰۷ تست → `check:native` → openapi snapshot diff → `models:report` → `npm audit`.
+    typecheck → ۱۰۹ تست → `check:native` → openapi snapshot diff → `models:report` → `npm audit`.
     دو job دیگر اجرا شدند و شکستند: اندروید به‌خاطر `file = bridge` در `build.gradle.kts:47`
     (خصوصیت معتبر AGP `path` است) که رفع شد و بیلد native هم اختیاری گردید
     (`MI_ANDROID_NATIVE=1`)؛ ویندوز با exit 101 داخل `cargo test --lib` — یعنی اولین کامپایل

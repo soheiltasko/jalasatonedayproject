@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, statSync, rmSync, mkdtempSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -207,6 +207,62 @@ test('scripts/ci-report.sh turns ANSI compiler output into safe annotations', ()
   assert.ok(lines.some((l) => l.includes('test result: FAILED')), 'the summary line must be reported');
   assert.ok(lines.some((l) => l.startsWith('::notice::cargo tail|')), 'a log tail must always be reported');
   rmSync(log);
+});
+
+test('failing native jobs publish their compiler log through git (runner logs are unreachable)', () => {
+  for (const job of ['desktop', 'android']) {
+    const step = wf.jobs[job].steps.find((x) => /Commit .*diagnostics/.test(String(x.name ?? '')));
+    assert.ok(step, `${job}: needs a diagnostics step`);
+    assert.equal(step.if, 'failure()', `${job}: diagnostics must only run on failure`);
+    assert.match(String(step.run), /scripts\/ci-log\.sh/, `${job}: must use scripts/ci-log.sh`);
+    assert.equal(wf.jobs[job].permissions?.contents, 'write', `${job}: needs contents:write to publish ci-logs/`);
+  }
+  // the always-green job must stay read-only
+  assert.equal(wf.jobs.web.permissions, undefined);
+  assert.equal(wf.permissions.contents, 'read');
+});
+
+test('scripts/ci-log.sh commits a sanitized log and cannot loop CI', () => {
+  const script = readFileSync(path.join(ROOT, 'scripts/ci-log.sh'), 'utf8');
+  assert.ok(script.includes('[skip ci]'), 'the commit must not re-trigger CI');
+  assert.ok(script.includes('x1b'), 'ANSI colours must be stripped');
+  assert.ok(/git push[^\n]*\|\|/.test(script), 'a rejected push must not fail the job');
+  assert.ok(script.includes('tail -400'), 'the log must be bounded');
+  assert.ok(script.includes('git add -f'), 'ci-logs/ must survive any ignore rule');
+
+  // functional: real git repo, real push to a local remote
+  const work = mkdtempSync(path.join(tmpdir(), 'milog-'));
+  const remote = path.join(work, 'remote.git');
+  const clone = path.join(work, 'clone');
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  execFileSync('git', ['clone', '-q', remote, clone]);
+  execFileSync('git', ['-C', clone, 'config', 'user.email', 't@example.com']);
+  execFileSync('git', ['-C', clone, 'config', 'user.name', 'test']);
+  writeFileSync(path.join(clone, 'seed.txt'), 'seed\n');
+  execFileSync('git', ['-C', clone, 'checkout', '-qb', 'arena/log-test']);
+  execFileSync('git', ['-C', clone, 'add', '-A']);
+  execFileSync('git', ['-C', clone, 'commit', '-qm', 'init']);
+  execFileSync('git', ['-C', clone, 'push', '-q', 'origin', 'arena/log-test']);
+  const log = path.join(work, 'cargo.log');
+  writeFileSync(log, 'warning: unused\n\u001b[31merror[E0432]\u001b[0m: unresolved import\n  --> src/lib.rs:3:9\ntest result: FAILED. 40 passed; 4 failed\n');
+  const out = execFileSync('bash', [path.join(ROOT, 'scripts/ci-log.sh'), 'desktop', log, 'cargo test --lib'], {
+    cwd: clone,
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_RUN_ID: '42', GITHUB_SHA: 'abc', GITHUB_REF_NAME: 'arena/log-test' },
+  });
+  const committed = readFileSync(path.join(clone, 'ci-logs', 'desktop.md'), 'utf8');
+  assert.match(committed, /# CI desktop: cargo test --lib/);
+  assert.match(committed, /run: `42`/);
+  assert.match(committed, /error\[E0432\]: unresolved import/);
+  assert.ok(!committed.includes('\u001b['), 'no ANSI escapes may reach the committed log');
+  const tip = execFileSync('git', ['-C', clone, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', clone, 'fetch', '-q', 'origin', 'arena/log-test']);
+  const remoteTip = execFileSync('git', ['-C', clone, 'rev-parse', 'FETCH_HEAD'], { encoding: 'utf8' }).trim();
+  assert.equal(remoteTip, tip, 'the diagnostic commit must land on the remote branch');
+  const subject = execFileSync('git', ['-C', clone, 'log', '-1', '--pretty=%s'], { encoding: 'utf8' });
+  assert.match(subject, /\[skip ci\]/);
+  rmSync(work, { recursive: true, force: true });
+  assert.ok(!out.includes('fatal'), 'push failures must be warnings, not fatal');
 });
 
 test('root build/typecheck/test scripts are topological, not alphabetical', () => {

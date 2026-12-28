@@ -48,7 +48,7 @@ jobs:
         run: npm run build
       - name: Typecheck (strict)
         run: npm run typecheck
-      - name: Unit + integration + source-contract tests (107)
+      - name: Unit + integration + source-contract tests (109)
         run: npm test
       - name: Native source structure (Rust + Kotlin)
         run: npm run check:native
@@ -70,6 +70,11 @@ jobs:
     name: Desktop Rust tests (Windows)
     runs-on: windows-latest
     timeout-minutes: 60
+    # contents: write ONLY so a failing run can commit ci-logs/desktop.md back to the branch:
+    # the runner log itself is served from a host outside this review sandbox, so the log has to
+    # travel through git instead (docs/ACCEPTANCE.md §2). Nothing else in CI may push.
+    permissions:
+      contents: write
     defaults:
       run:
         shell: bash
@@ -93,8 +98,13 @@ jobs:
         run: |
           cargo test --lib --color never -- --test-threads=1 > /tmp/cargo.log 2>&1
           status=$?
-          bash "$GITHUB_WORKSPACE/scripts/ci-report.sh" cargo /tmp/cargo.log "^error|^test result: FAILED"
+          bash "$(git rev-parse --show-toplevel)/scripts/ci-report.sh" cargo /tmp/cargo.log "^error|^test result: FAILED"
           exit $status
+      - name: Commit rustc diagnostics for review (only on failure)
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci-log.sh" desktop /tmp/cargo.log "cargo test --lib"
       - name: Windows installer (NSIS, unsigned)
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
         run: npm run tauri:build -w @meeting-intel/desktop
@@ -109,6 +119,8 @@ jobs:
     name: Android unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -131,14 +143,17 @@ jobs:
         run: |
           gradle :app:testDebugUnitTest --no-daemon --console=plain > /tmp/gradle.log 2>&1
           status=$?
-          bash "$GITHUB_WORKSPACE/scripts/ci-report.sh" gradle /tmp/gradle.log "^(e: |FAILURE|Caused by)|What went wrong"
+          bash "$(git rev-parse --show-toplevel)/scripts/ci-report.sh" gradle /tmp/gradle.log "^(e: |FAILURE|Caused by)|What went wrong"
           exit $status
+      - name: Commit gradle diagnostics for review (only on failure)
+        if: failure()
+        run: bash "$GITHUB_WORKSPACE/scripts/ci-log.sh" android /tmp/gradle.log "gradle :app:testDebugUnitTest"
       - name: Debug APK
         working-directory: apps/android
         run: |
           gradle :app:assembleDebug --no-daemon --console=plain > /tmp/gradle-apk.log 2>&1
           status=$?
-          bash "$GITHUB_WORKSPACE/scripts/ci-report.sh" gradle-apk /tmp/gradle-apk.log "^(e: |FAILURE|Caused by)|What went wrong"
+          bash "$(git rev-parse --show-toplevel)/scripts/ci-report.sh" gradle-apk /tmp/gradle-apk.log "^(e: |FAILURE|Caused by)|What went wrong"
           exit $status
       - uses: actions/upload-artifact@v4
         with:
