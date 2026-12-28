@@ -15,3 +15,7 @@ auditable alongside the code that caused it.
 |---|---|---|
 | `desktop.md` | Windows job, `cargo test --lib` | ANSI-stripped rustc output (last 400 lines) |
 | `android.md` | Linux job, `gradle :app:testDebugUnitTest` | kotlinc / gradle failure output |
+
+> Gotcha recorded in the open: a commit whose message merely *mentions* the skip marker is
+> enough to make GitHub ignore the push, so the marker is written here as `skip` `-ci` and only
+> emitted literally by `scripts/ci-log.sh`.
