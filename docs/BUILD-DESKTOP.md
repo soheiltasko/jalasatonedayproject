@@ -34,8 +34,11 @@ cargo test   --manifest-path apps/desktop/src-tauri/Cargo.toml
 `cargo test` شامل تست‌های `queue` (atomic rename + journal replay + backpressure)،
 `pipeline` (chunk ۵–۱۵ ثانیه، gap ≠ silence، coverage)، `db` (FK cascade، FTS5، CHECKها)،
 `companion` (رد URL غیرloopback، تطابق body با `chunkPutSchema`) و `audio::mock` است.
-روی ویندوز، تست‌های `wasapi` با دستگاه پیش‌فرض اجرا می‌شوند (اگر دستگاهی نباشد skip
-می‌شوند، نه fail).
+
+توجه: `audio/wasapi.rs **بدون unit test** است — هیچ device واقعی در دسترس نبود و
+تست ساختگی از روی حدس، بدتر از نبود تست است. پوشش آن مسیر باید با
+`cargo test --target x86_64-pc-windows-msvc` روی ماشین ویندوزی + ضبط ۲۰ دقیقه‌ای
+تأیید شود (بند ۵ همین سند).
 
 ## ۳. موتور STT محلی (اختیاری)
 

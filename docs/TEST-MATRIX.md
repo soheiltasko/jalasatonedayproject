@@ -68,7 +68,7 @@
 | CSP + بدون پلاگین fs/http/shell | `assetProtocol.enable=false` | ✅ |
 | whisper پشت cargo feature | `default` بدون whisper | ✅ |
 | ضبط واقعی WASAPI / loopback | سخت‌افزار ویندوز | 🧑‍💻 (`WINDOWS-CHECK`) |
-| `cargo test` (۴۴ test در src-tauri) | محیط با Rust toolchain | ⏳ اینجا اجرا نشده |
+| `cargo test` (۴۴ test در src-tauri؛ wasapi.rs عمداً بدون test) | محیط با Rust toolchain | ⏳ اینجا اجرا نشده |
 
 ## Android — `apps/android` (Phase 5)
 
