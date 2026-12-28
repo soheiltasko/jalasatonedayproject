@@ -11,6 +11,10 @@ use crate::models::{CaptureHealth, DeviceInfo};
 
 pub const MOCK_TAG: &str = "mock_capture";
 
+/// Frames produced per `drain()` call: 1000 samples keeps a simulated packet
+/// well below a chunk boundary (Section 6.2 needs 5-15 s chunks).
+pub const MOCK_FRAMES_PER_PACKET: u64 = 1000;
+
 pub struct MockBackend {
     kind: CaptureKind,
     running: bool,
@@ -131,7 +135,11 @@ mod tests {
                 assert_eq!(packet.seq, previous + 1, "seq must be monotonic");
             }
             last_seq = Some(packet.seq);
-            assert_eq!(packet.end_sample, packet.start_sample + 256);
+            assert_eq!(
+                packet.end_sample,
+                packet.start_sample + MOCK_FRAMES_PER_PACKET,
+                "the mock clock advances by exactly one packet"
+            );
             if packet.silent {
                 saw_silent = true;
             }

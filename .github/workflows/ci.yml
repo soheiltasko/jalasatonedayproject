@@ -103,7 +103,7 @@ jobs:
         run: |
           cargo test --lib --color never -- --test-threads=1 > /tmp/cargo.log 2>&1
           status=$?
-          bash "$(git rev-parse --show-toplevel)/scripts/ci-report.sh" cargo /tmp/cargo.log "^error|^test result: FAILED"
+          bash "$(git rev-parse --show-toplevel)/scripts/ci-report.sh" cargo /tmp/cargo.log "^error|^test result: FAILED|^thread "
           exit $status
       - name: Commit rustc diagnostics for review (only on failure)
         if: failure()

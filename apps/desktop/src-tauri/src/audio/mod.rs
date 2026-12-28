@@ -71,6 +71,13 @@ pub fn create(kind: CaptureKind, device_id: Option<&str>) -> Result<Box<dyn Capt
     }
 }
 
+/// The mock, on demand. Unit tests on Windows must not depend on the WASAPI feature
+/// (docs/BUILD-DESKTOP.md §5.1), and they must never silently receive mock audio in a
+/// production build — this function is only reachable from `capture`'s test seam.
+pub fn create_mock(kind: CaptureKind) -> Box<dyn CaptureBackend> {
+    Box::new(mock::MockBackend::new(kind))
+}
+
 /// Cross-platform energy meter used by both backends; feeds the VAD priority
 /// pass and the "is anything actually plugged in" preflight warning.
 pub fn meter(pcm: &[u8], is_f32: bool) -> (f32, f32, bool, bool) {

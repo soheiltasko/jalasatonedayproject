@@ -115,15 +115,17 @@ impl CaptureQueue {
         let path = dir.join(format!("{seq:08}.{codec}"));
         let temp = dir.join(format!("{seq:08}.{codec}.part"));
 
+        // Durability before rename: capture must survive a power loss. Note that
+        // `sync_all` maps to FlushFileBuffers, which requires a *write* handle - the
+        // earlier `File::open(&temp)` worked on Linux but failed on Windows with
+        // ERROR_ACCESS_DENIED, and that single bug made every queue test red in CI run
+        // 52378618539.
         {
             let mut writer = BufWriter::new(File::create(&temp)?);
             writer.write_all(payload)?;
             writer.flush()?;
+            writer.get_ref().sync_all()?;
         }
-        // durability before rename: capture must survive a power loss
-        let file = File::open(&temp)?;
-        file.sync_all()?;
-        drop(file);
         fs::rename(&temp, &path)?;
 
         let hash = Self::sha256_hex(payload);
@@ -168,6 +170,9 @@ impl CaptureQueue {
         );
         file.write_all(line.as_bytes())?;
         file.flush()?;
+        // The coverage ledger is only trustworthy if the record survives a crash, so the
+        // journal entry is fsynced before the caller is told the chunk exists.
+        file.sync_all()?;
         Ok(())
     }
 

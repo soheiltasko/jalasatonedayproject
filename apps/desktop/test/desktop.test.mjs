@@ -86,6 +86,12 @@ test('capture is crash-safe: atomic write, fsync, checksum', () => {
   const queue = readRs('queue.rs');
   assert.match(queue, /\.part/, 'chunks are staged through a temp file');
   assert.match(queue, /sync_all/, 'staged file is fsynced before rename');
+  // Windows: FlushFileBuffers (what sync_all calls) requires a WRITE handle. Fsyncing the
+  // staged file through `File::open` worked on Linux and failed on Windows with
+  // ERROR_ACCESS_DENIED - that single bug reddened every queue test in CI 52378618539.
+  assert.doesNotMatch(queue, /File::open\(&temp\)\?;\s*\n\s*file\.sync_all/, 'must not fsync a read-only handle');
+  assert.match(queue, /writer\.get_ref\(\)\.sync_all\(\)\?/, 'fsync must happen on the write handle');
+  assert.match(queue, /file\.flush\(\)\?;\s*\n\s*\/\/[^;]+\n\s*file\.sync_all\(\)\?/, 'the journal append must be fsynced before the caller is told the chunk exists');
   assert.match(queue, /fs::rename/, 'rename makes the chunk visible atomically');
   assert.match(queue, /sha256_hex/, 'every chunk carries a checksum');
   assert.match(queue, /journal\.ndjson/, 'append-only journal is the crash source of truth');

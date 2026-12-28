@@ -314,8 +314,24 @@ pub fn pump(state: &AppState) -> Result<usize, String> {
     Ok(produced.len())
 }
 
+/// Backend selection with an explicit unit-test seam. Production builds go through
+/// `crate::audio::create`, which refuses (loudly) when the `wasapi` feature is off on
+/// Windows; tests use the labelled mock so `cargo test --lib` covers the whole capture
+/// path on every platform (the real backend is a hardware concern, docs/BUILD-DESKTOP.md).
+fn backend_for(kind: CaptureKind, device_id: Option<&str>) -> Result<Box<dyn crate::audio::CaptureBackend>, String> {
+    #[cfg(test)]
+    {
+        let _ = device_id;
+        Ok(crate::audio::create_mock(kind))
+    }
+    #[cfg(not(test))]
+    {
+        crate::audio::create(kind, device_id)
+    }
+}
+
 pub fn list_devices(kind: CaptureKind) -> Result<Vec<DeviceInfo>, String> {
-    let backend = crate::audio::create(kind, None)?;
+    let backend = backend_for(kind, None)?;
     backend.devices()
 }
 
@@ -329,7 +345,7 @@ pub fn start_capture(
         return Err("a capture session is already running".to_string());
     }
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
-    let mut backend = crate::audio::create(kind, device_id)?;
+    let mut backend = backend_for(kind, device_id)?;
     backend.start(kind, device_id)?;
 
     let track_id = short_uuid("track");

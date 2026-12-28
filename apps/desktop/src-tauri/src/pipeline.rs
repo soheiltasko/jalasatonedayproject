@@ -323,30 +323,33 @@ mod tests {
 
     #[test]
     fn chunk_boundaries_follow_the_sample_clock() {
+        // Section 6.2 forbids chunks shorter than 5 s, so the assembler clamps
+        // chunk_seconds(1) up to 5 -> one chunk is 5 * 16_000 = 80_000 samples.
         let mut assembler = ChunkAssembler::new("t1", settings(1), 2);
         let mut emitted = Vec::new();
-        for seq in 0..5u64 {
+        for seq in 0..10u64 {
             let start = seq * 16_000;
             if let Some(chunk) = assembler.push(&packet(seq, start, 16_000, 0.2)) {
                 emitted.push(chunk);
             }
         }
-        assert_eq!(emitted.len(), 5);
+        assert_eq!(emitted.len(), 2, "10 x 1 s packets must close two 5 s chunks");
         assert_eq!(emitted[0].seq, 0);
-        assert_eq!(emitted[4].seq, 4);
-        assert_eq!((emitted[0].start_sample, emitted[0].end_sample), (0, 16_000));
-        assert_eq!(emitted[4].end_sample, 80_000);
-        assert_eq!(assembler.chunks_emitted(), 5);
+        assert_eq!(emitted[1].seq, 1);
+        assert_eq!((emitted[0].start_sample, emitted[0].end_sample), (0, 80_000));
+        assert_eq!((emitted[1].start_sample, emitted[1].end_sample), (80_000, 160_000));
+        assert_eq!(assembler.chunks_emitted(), 2);
     }
 
     #[test]
     fn dropped_packet_becomes_a_capture_gap_not_silence() {
         let mut assembler = ChunkAssembler::new("t2", settings(1), 2);
         assembler.push(&packet(0, 0, 16_000, 0.2));
-        // packet seq 1 never arrives (endpoint hiccup)
-        let chunk = assembler
-            .push(&packet(2, 16_000, 16_000, 0.2))
-            .expect("chunk closes");
+        // packet seq 1 never arrives (endpoint hiccup); the chunk only closes at 5 s
+        for seq in 2..6u64 {
+            assembler.push(&packet(seq, seq * 16_000, 16_000, 0.2));
+        }
+        let chunk = assembler.flush().expect("chunk closes");
         assert_eq!(chunk.skipped_seqs, vec![1]);
         let spans = assembler.gap_spans();
         // gaps are drained when the chunk closes, but the chunk carries them
@@ -360,8 +363,8 @@ mod tests {
         assembler.push(&packet(0, 0, 16_000, 0.2));
         assembler.push(&packet(1, 16_000, 4_000, 0.2));
         let tail = assembler.flush().expect("tail chunk");
-        assert_eq!(tail.seq, 1);
-        assert_eq!((tail.start_sample, tail.end_sample), (16_000, 20_000));
+        assert_eq!(tail.seq, 0, "the only chunk in this session is seq 0");
+        assert_eq!((tail.start_sample, tail.end_sample), (0, 20_000));
         assert!(assembler.flush().is_none());
     }
 
@@ -430,13 +433,15 @@ mod tests {
             .flat_map(|v| v.to_le_bytes())
             .collect();
         let mono = downmix_to_mono_frames(&stereo, 4);
-        assert_eq!(mono.len(), 12);
+        // 3 stereo frames (12 bytes) -> 3 mono samples (6 bytes)
+        assert_eq!(mono.len(), 6);
         assert_eq!(i16::from_le_bytes([mono[0], mono[1]]), -50);
         assert_eq!(i16::from_le_bytes([mono[2], mono[3]]), -50);
         assert_eq!(i16::from_le_bytes([mono[4], mono[5]]), -50);
 
         let resampled = resample_s16(&mono, 32_000, 16_000);
-        assert_eq!(resampled.len(), 6);
+        // 3 samples at 32 kHz -> round(3 * 0.5) = 2 samples -> 4 bytes
+        assert_eq!(resampled.len(), 4);
         assert_eq!(resample_s16(&mono, 16_000, 16_000), mono);
     }
 
@@ -446,7 +451,8 @@ mod tests {
         bytes.extend_from_slice(&0.5f32.to_le_bytes());
         bytes.extend_from_slice(&(-1.0f32).to_le_bytes());
         let pcm = float_to_s16(&bytes);
-        assert_eq!(i16::from_le_bytes([pcm[0], pcm[1]]), 16383);
+        // scaling is *32767 with round-half-away-from-zero: 0.5 -> 16384
+        assert_eq!(i16::from_le_bytes([pcm[0], pcm[1]]), 16384);
         assert_eq!(i16::from_le_bytes([pcm[2], pcm[3]]), -32767);
     }
 }
