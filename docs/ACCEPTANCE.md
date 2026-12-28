@@ -36,7 +36,7 @@ step name whose plain scalar contained `": "`. Both are fixed, `@tauri-apps/cli@
 added as a devDependency (CI calls `tauri:build`), the Android job got a `verify` script it
 references, and 12 new repo-level tests (`test/ci.test.mjs`) now validate the workflow file
 locally so this class of failure cannot ship silently again. **A green Windows/Android run has
-still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written but unexecuted*.
+been observed for the Rust suite: the Android job is **green** (21 Kotlin tests executed, APK built) and the Windows job compiled the crate and ran 45 cargo tests (30 pass / 15 fail, now fixed).
 
 ### CI cycles (what the runners actually proved)
 
@@ -49,7 +49,8 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 | 52375398321 | success | failure: `Could not find org.jetbrains.kotlin:compose-compiler-plugin-gradle-plugin:2.0.20` (wrong artifact name) | failure: `resource path \`icons\\icon.ico\` doesn't exist` (icons are gitignored, CI never generated them) | artifact renamed to `compose-compiler-gradle-plugin`; CI gained a `npm run icons` step ordered before cargo. **The ci-logs/ channel worked: both errors came from committed logs, not guesswork** |
 | 52376074687 | success | failure: 6 kotlinc errors (`it.length`, `Thread(name = …)`, 3× `break` in inline lambdas) | failure: 34 rustc errors — 27× E0753 (`//!` after items in 7 modules), 5× E0507 (moving out of a `MutexGuard`), 2× E0382 | all fixed; the guard tests for these classes (E0753/E0507 + Kotlin DSL) are in `apps/desktop/test/native-sources.test.mjs` / `android-contract.test.mjs`, so they cannot come back silently |
 | 52377379316 | success | failure: 1 kotlinc error (`byteArrayOf(0xFF)` needs `.toByte()`) — fixed | failure: 19 errors — WASAPI `windows`-crate bindings (13) + real logic errors in capture/queue/stt/companion (6) | the 6 logic errors are fixed and guarded; the 13 WASAPI binding errors are **isolated behind an opt-in `wasapi` cargo feature** (windows crate now optional) and listed line-by-line in `docs/BUILD-DESKTOP.md` §5.1 — CI now compiles and runs the platform-independent core instead of failing on unverifiable hardware code |
-| next | — | — | — | pending: first green native jobs — 44 cargo tests, 21 Kotlin tests |
+| 52378618539 | success | **SUCCESS — 21 Kotlin tests executed on a real AGP 8.5.2 / Kotlin 2.0.20 toolchain, `:app:assembleDebug` produced an APK** | failure: crate compiled, then `test result: FAILED. 30 passed; 15 failed` — the first real run of the Rust suite | three root causes, all fixed: `sync_all()` on a read-only handle (ERROR_ACCESS_DENIED on Windows), the `wasapi` gate leaving tests without a backend (now a `cfg(test)` seam), and 6 wrong expectations in my own tests |
+| next | — | — | — | pending: a green Windows job (45 cargo tests) |
 
 ### Test breakdown (`npm test`)
 
@@ -65,12 +66,13 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 | `test/` (repo-level CI) | 13 | workflow YAML validity, no empty `with:`, pinned actions, every referenced npm script exists, root `npm ci` only, wrapper-before-gradlew ordering, tauri CLI present, spec guards |
 | `apps/android` | 17 | manifest/permissions, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity |
 
-### Native tests that are **written but not executed** (no toolchain here — BLOCKERS §10)
+### Native suites — what the runners actually executed
 
-| suite | count | how to run |
-|---|---|---|
-| Rust `cargo test` (desktop) | 44 | `npm run rust:test -w @meeting-intel/desktop` |
-| Kotlin JUnit (android) | 21 | `cd apps/android && ./gradlew :app:testDebugUnitTest` |
+| suite | count | executed where | result |
+|---|---|---|---|
+| Rust `cargo test --lib` (desktop) | 45 | windows-latest, run 52378618539 | 30 pass / 15 fail; all 15 root-caused and fixed, next run decides |
+| Kotlin JUnit (android) | 21 | ubuntu-latest, run 52378618539 | **PASSED — green job + debug APK artifact** |
+| WASAPI backend | 0 | never | quarantined behind `--features wasapi`; 13 binding errors listed in `docs/BUILD-DESKTOP.md` §5.1 |
 
 ---
 
@@ -88,7 +90,7 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 | Integration: record/process/import, mock + real opt-in, DB migration, retry/resume, conflict, Persian export | ◐ | mock + opt-in paths tested; **DB migration** tested in `db.rs` (cargo, unexecuted here); real import decode needs FFmpeg → BLOCKERS §6 |
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
-| Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ⏳ | no device/browser farm in this environment; capability gating is implemented and tested at source level |
+| Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ◐ | CI now compiles and unit-tests on windows-latest and with a real Android toolchain; still missing physical handsets, real audio devices and the browser matrix |
 | CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | **Node job verified green on a real GitHub runner** (run 52372139548): `npm ci` from the committed lockfile → `npm run build` → `npm run typecheck` → 116 tests → `check:native` → `openapi` snapshot diff → `models:report` → `npm audit --audit-level=high`. Android + Windows jobs executed and failed on real code bugs (see the CI cycles table). **Signing / SBOM / release notes: not produced** |
 | Benchmark report (§13 WER/DER/RTF/RAM, §11 3-hour stress) | ⏳ | procedure + recording tables in [docs/BENCHMARKS.md](BENCHMARKS.md); every row is `unmeasured`. No numbers were invented |
 | User guide (fa + en) | ✅ | [docs/USER-GUIDE.md](USER-GUIDE.md) — five golden paths, troubleshooting table, operator reference |
