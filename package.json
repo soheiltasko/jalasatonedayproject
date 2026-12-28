@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && node --test test/*.test.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "dev:web": "npm run dev --workspace=apps/web",
     "dev:api": "npm run build --workspace=@meeting-intel/api && MI_HOST=0.0.0.0 MI_ALLOW_REMOTE=1 node services/api/dist/server.js",
@@ -22,12 +22,14 @@
     "rust:test": "npm run rust:test --workspace @meeting-intel/desktop",
     "android:test": "npm run gradle:test --workspace @meeting-intel/android",
     "check:native": "node scripts/check-native-sources.mjs",
-    "models:report": "npm run build --workspace @meeting-intel/ai-adapters && node packages/ai-adapters/scripts/model-report.mjs"
+    "models:report": "npm run build --workspace @meeting-intel/ai-adapters && node packages/ai-adapters/scripts/model-report.mjs",
+    "test:ci": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
   },
   "devDependencies": {
+    "js-yaml": "^5.6.2",
     "typescript": "^7.1.2"
   }
 }

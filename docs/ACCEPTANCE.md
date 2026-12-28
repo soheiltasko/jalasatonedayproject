@@ -18,13 +18,25 @@
 | `npm install` | ok | npm workspaces, no pnpm |
 | `npm run build` | **exit 0** | 9 workspaces: contracts · design-tokens · transcript-engine · export · ai-adapters · web · desktop (icons + `vite build`) · android (`verify-project.mjs`) · api |
 | `npm run typecheck` | **exit 0** | TypeScript strict across all workspaces |
-| `npm test` | **93 pass / 0 fail** | breakdown below |
+| `npm test` | **103 pass / 0 fail** | breakdown below |
 | `npm run check:native` | ok | 12 Rust + 16 Kotlin files structurally balanced, no `todo!`/merge markers |
 | `npm run openapi` | ok | 36 paths / 66 operations → `docs/openapi.json` |
 | `npm run models:report` | ok | 4 manifests, **all `BLOCKED:hash_unverified`** (no measured checksum exists here) |
 | `npm audit` (full tree) | **0 vulnerabilities** | required bumping `vite` 5.4.21 → **6.4.6** to clear a *critical* dev-server RCE advisory (GHSA-p4f5-76q4-ffq7) and the esbuild `<=0.24.2` issue |
 | `npm audit --omit=dev` | 0 vulnerabilities | production dependencies clean |
 | secret scan (`grep` over `git ls-files`) | 1 hit, intentional | `services/api/test/api.test.mjs` fixture `sk-should-not-leak-123` used by the key-masking test; no private keys |
+
+### CI: the first real run failed, and that is recorded here
+
+`.github/workflows/ci.yml` was pushed and GitHub created run `52260872023`
+(**`completed / failure`, 0 jobs**, `billable: {}`): `gh run view` reported
+*"This run likely failed because of a workflow file issue."* Two defects in the YAML were the
+cause — an empty `with:` block left behind when a `components: rustfmt` line was deleted, and a
+step name whose plain scalar contained `": "`. Both are fixed, `@tauri-apps/cli@^2.13.1` was
+added as a devDependency (CI calls `tauri:build`), the Android job got a `verify` script it
+references, and 10 new repo-level tests (`test/ci.test.mjs`) now validate the workflow file
+locally so this class of failure cannot ship silently again. **A green Windows/Android run has
+still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written but unexecuted*.
 
 ### Test breakdown (`npm test`)
 
@@ -37,6 +49,7 @@
 | `services/api` | 22 | auth + workspace isolation, 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
 | `apps/web` | 12 | RTL/offline document, consent gate blocks recording, tab-audio error is explicit, no XSS sink, versioned storage, export surface, dark/RTL tokens |
 | `apps/desktop` | 20 | Rust↔contracts field parity, wire tags, 5–15 s chunk rule, atomic+fsync+journal queue, gap≠silence, coverage math, FTS5/FK schema, loopback-only companion, schema-exact chunk body, command surface = UI bridge, CSP + no fs/http/shell caps, whisper behind a feature |
+| `test/` (repo-level CI) | 10 | workflow YAML validity, no empty `with:`, pinned actions, every referenced npm script exists, root `npm ci` only, wrapper-before-gradlew ordering, tauri CLI present, spec guards |
 | `apps/android` | 16 | manifest/permissions, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity |
 
 ### Native tests that are **written but not executed** (no toolchain here — BLOCKERS §10)
@@ -63,7 +76,7 @@
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
 | Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ⏳ | no device/browser farm in this environment; capability gating is implemented and tested at source level |
-| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | workflow committed at [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (3 jobs: Node, Windows `cargo test`, Android gradle). **It has never executed** — no runner has seen this repo, so its first run is itself a verification task. Lock file committed (`package-lock.json`); every step that *can* run here was run and is green (build, typecheck, 93 tests, `check:native`, android `verify`, `openapi` snapshot diff, `models:report`, `npm audit`). **Signing / SBOM / release notes: not produced** |
+| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | workflow committed at [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (3 jobs: Node, Windows `cargo test`, Android gradle). **It has never executed** — no runner has seen this repo, so its first run is itself a verification task. Lock file committed (`package-lock.json`); every step that *can* run here was run and is green (build, typecheck, 103 tests, `check:native`, android `verify`, `openapi` snapshot diff, `models:report`, `npm audit`). **Signing / SBOM / release notes: not produced** |
 | Benchmark report (§13 WER/DER/RTF/RAM, §11 3-hour stress) | ⏳ | procedure + recording tables in [docs/BENCHMARKS.md](BENCHMARKS.md); every row is `unmeasured`. No numbers were invented |
 | User guide (fa + en) | ✅ | [docs/USER-GUIDE.md](USER-GUIDE.md) — five golden paths, troubleshooting table, operator reference |
 
@@ -95,13 +108,16 @@
 12. **Web has no JSON-restore UI** — backup is `exportMeetingJson`, restore is manual (`BACKUP-RESTORE.md` §2.1).
 13. **Android Gradle wrapper is not committed** (no JDK here); one command to generate (`docs/BUILD-ANDROID.md` §1).
 14. **Model manifests ship unverified** (`hash: "pending-verification"`, `npm run models:report` → `installable 0`): the gate refuses to install any model until an operator records a measured checksum and accepted license.
-15. **CI workflow exists but has never run** — `.github/workflows/ci.yml` is committed (3 jobs), but no runner has executed it; the `cargo fmt --check` step is commented out until a local format pass.
+15. **CI has never been green** — the first run failed at workflow validation (0 jobs; empty
+     `with:` + a colon in a plain scalar). Fixed and locally guarded (`test/ci.test.mjs`), but
+     the Windows/Android jobs still have to be observed passing once; `cargo fmt --check` remains
+     disabled until a local format pass.
 
 ## ۵. Sign-off position
 
 - **Software scope:** complete for the local-first core (capture pipeline, durable queues,
   coverage ledger, evidence-backed minutes, exports, companion API, desktop + Android clients)
-  with **93 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
+  with **103 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
   a documented, consented design.
 - **Product acceptance:** **cannot** be declared yet. §13 requires measured quality on real
   audio and real devices; §14 requires signed installers and a benchmark report. Those
@@ -112,7 +128,7 @@
 
 ```bash
 npm install
-npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 93 pass
+npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 103 pass
 npm run check:native                              # 12 Rust + 16 Kotlin files
 npm run models:report                             # installable 0 until hashes are measured
 npm audit                                         # 0 vulnerabilities

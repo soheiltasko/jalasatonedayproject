@@ -60,7 +60,7 @@
 16. **CI/CD اجرا نشده:** فایل [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) نوشته
     و commit شده (۳ job: Node، Windows cargo، Android gradle) اما **هیچ‌گاه روی runner اجرا نشده**؛ هیچ artifact امضا نشده،
     SBOM تولید نشده، release notes نوشته نشده و installer/APK ساخته نشده است. آنچه اینجا
-    اجرا شد: build، typecheck، ۹۳ تست Node، `check:native`، `npm audit` و secret scan.
+    اجرا شد: build، typecheck، ۱۰۳ تست Node، `check:native`، `npm audit` و secret scan.
 17. **دستگاه dev با `--host 0.0.0.0` بالا می‌آید** (برای preview sandbox). این حالت فقط روی
     شبکه مورداعتماد مجاز است؛ آسیب‌پذیری بحرانی Vite که این مسیر را خطرناک می‌کرد با ارتقا به
     `vite@6.4.6` برطرف شد (`npm audit` → ۰). برای محیط کاربر نهایی، `npm run build` و سرو

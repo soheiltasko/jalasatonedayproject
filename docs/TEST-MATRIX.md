@@ -111,6 +111,20 @@
 | تم تاریک/توکن مشترک | `data-theme` + `tokens.css` | ✅ |
 | PWA manifest / service worker | نصب آفلاین | ❌ (`docs/ACCEPTANCE.md` §4) |
 
+## CI workflow — `test/ci.test.mjs` (10 tests, repo-level)
+
+| موضوع | انتظار | چرا |
+|---|---|---|
+| YAML معتبر + ۳ job | parse می‌شود | اولین run واقعی به دلیل `with:` خالی در مرحلهٔ validation شکست (۰ job ساخته شد) |
+| هیچ کلید mapping خالی‌ای نیست | `with:`/`run:` پر است | همان باگ |
+| اقدام‌ها پین‌شده + `timeout-minutes` | `@v4` / `@stable` | supply-chain |
+| هر `npm run X` در workflow وجود دارد | اسکریپت تعریف‌شده | باگ `verify` گم‌شده |
+| نصب با `npm ci` ریشه | نه `-w` تکی | workspaces |
+| تولید gradle wrapper قبل از `./gradlew` | ترتیب درست | wrapper commit نشده |
+| `@tauri-apps/cli` در devDependencies | CI می‌تواند بسازد | وگرنه `tauri: command not found` |
+| guard های spec | openapi diff / check:native / models:report / audit | §13 |
+| یادداشت صداقت در فایل | وجود دارد | ادعای ACCEPTANCE به آن تکیه می‌کند |
+
 ## Supply chain & model gate (Phase 6)
 
 | موضوع | ابزار | وضعیت |
@@ -143,7 +157,7 @@
 | Load | اتصال هم‌زمان ۱۰۰ client به `/v1/events` | production | ⏳ |
 
 > جزئیات محدودیت محیط در `docs/BLOCKERS.md` و ADRها (`docs/adr/`) ثبت شده است.
-> آمار نهایی Phase 6: **۹۳ تست پاس، ۰ شکست**
+"> آمار نهایی Phase 6: **۱۰۳ تست پاس، ۰ شکست** (شامل ۱۰ تست خودِ workflow در `test/ci.test.mjs`)
 > (contracts 4 · transcript-engine 3 · export 2 · ai-adapters 14 · api 22 · web 12 ·
 > desktop 20 · android 16) با `npm test`، `npm run build` و `npm run typecheck` (هر دو exit 0)،
 > `npm run check:native`، `npm run models:report` و `npm audit` → **۰ آسیب‌پذیری**.

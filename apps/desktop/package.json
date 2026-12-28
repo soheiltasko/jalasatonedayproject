@@ -17,6 +17,7 @@
     "rust:test:whisper": "cargo test --manifest-path src-tauri/Cargo.toml --features whisper"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "vite": "^6.4.6"
   }
 }

@@ -1,10 +1,13 @@
 name: CI
 
 # Section 13 of AI-Meeting-Master-Plan.md requires CI with lint/typecheck/unit/integration/
-# build. The steps below are exactly the commands that were run locally, so a green CI run
-# means the same evidence a reviewer can reproduce on their own machine.
-# NOTE: this workflow has never executed (no runner has seen this repo yet) - see
-# docs/ACCEPTANCE.md and docs/BLOCKERS.md section 16.
+# build. The steps below are exactly the commands that are reproducible locally, so a green
+# CI run means the same evidence a reviewer can reproduce on their own machine.
+#
+# STATUS (docs/ACCEPTANCE.md, docs/BLOCKERS.md section 16): the first run of this file failed
+# at the workflow-validation stage (an empty `with:` block after removing rustfmt), so no job
+# ever executed. The Windows and Android jobs below have therefore STILL never run 44 cargo
+# tests / 21 Kotlin tests. Enabling `cargo fmt --check` and artifact signing stays a follow-up.
 
 on:
   push:
@@ -36,7 +39,7 @@ jobs:
         run: npm run build
       - name: Typecheck (strict)
         run: npm run typecheck
-      - name: Unit + integration + source-contract tests
+      - name: Unit + integration + source-contract tests (93)
         run: npm test
       - name: Native source structure (Rust + Kotlin)
         run: npm run check:native
@@ -57,30 +60,32 @@ jobs:
   desktop:
     name: Desktop Rust tests (Windows)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --no-audit --no-fund -w @meeting-intel/desktop
-      # `cargo fmt --check` deliberately NOT in CI yet: the Rust sources were authored
-      # without a toolchain in this sandbox, so formatting has never been verified
-      # (docs/BLOCKERS.md section 10/16). Enable this step after a local `cargo fmt`.
-      - name: cargo test (44 tests: queue, journal, pipeline, db, companion, capture)
+      # root install: npm workspaces need the full lockfile, not a single workspace
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: "cargo test --lib (queue, journal, pipeline, db, companion, capture)"
         working-directory: apps/desktop/src-tauri
         run: cargo test --lib -- --test-threads=1
-      - name: Installer build (unsigned - certificate is a release step)
-        if: startsWith(github.ref, 'refs/heads/main')
+      - name: Windows installer (NSIS, unsigned)
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
         run: npm run tauri:build -w @meeting-intel/desktop
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/heads/main')
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
         with:
           name: desktop-windows
           path: apps/desktop/src-tauri/target/release/bundle/**
+          if-no-files-found: error
 
   android:
     name: Android unit tests
@@ -96,10 +101,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Install (for the source-contract tests of this app)
+        run: npm ci --no-audit --no-fund
       - name: Generate the Gradle wrapper (not committed - docs/BUILD-ANDROID.md)
         working-directory: apps/android
         run: gradle wrapper --gradle-version 8.7
-      - name: Unit tests (21: queue, SsrfGuard, entities, whisper)
+      - name: "Unit tests (21: queue, SsrfGuard, entities, whisper)"
         working-directory: apps/android
         run: ./gradlew :app:testDebugUnitTest --no-daemon
       - name: Debug APK
