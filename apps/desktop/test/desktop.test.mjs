@@ -91,6 +91,11 @@ test('capture is crash-safe: atomic write, fsync, checksum', () => {
   assert.match(queue, /journal\.ndjson/, 'append-only journal is the crash source of truth');
   assert.match(queue, /Backpressure/, 'queue overflow is an error, never a silent drop');
   assert.match(queue, /DiskSpace/, 'low disk is an error, never a silent drop');
+  // the policy is a pure function (unit-tested in Rust) and the OS probe returns
+  // Option<u64>: "unknown" must never be treated as "plenty of space, drop frames".
+  assert.match(queue, /pub fn headroom_decision\(\n?\s*free: Option<u64>/, 'disk policy must be separable from the probe');
+  assert.match(queue, /GetDiskFreeSpaceExW/, 'Windows must use the real free-space probe');
+  assert.match(queue, /match free \{\s*Some\(free\) if free < min_free_bytes/);
 });
 
 test('a dropped packet becomes capture_gap, never silence', () => {

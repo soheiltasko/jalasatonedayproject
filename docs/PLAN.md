@@ -52,6 +52,14 @@
 - [x] ثبت محدودیت‌های محیط sandbox (عدم دسترسی به سخت‌افزار صوتی و toolchain بومی Windows/Android) در `docs/BLOCKERS.md`
 
 ## Phase 6 — نهایی‌سازی و کیفیت (Milestone 6)
-- [ ] Build و Typecheck و Test کامل کل Monorepo
-- [ ] راهنمای کاربر فارسی/انگلیسی و راهنمای استقرار (`README.md`)
-- [ ] بررسی چک‌لیست پذیرش و گزارش محدودیت‌های واقعی
+- [x] Build و Typecheck و Test کامل کل Monorepo → **exit 0 / exit 0 / ۹۳ تست پاس، ۰ شکست**
+- [x] `README.md` دوزبانه (فارسی/انگلیسی): راهنمای سریع وب/API/دسکتاپ/اندروید، جدول «چه چیزی در جعبه است»، قوانین غیرقابل‌مذاکره، نحوه re-verify
+- [x] `docs/DEPLOYMENT.md`: استقرار وب استاتیک + systemd برای API + جدول کامل env + ساخت نصب‌کننده ویندوز و AAB اندروید + pairing تلفن↔رایانه
+- [x] `docs/BACKUP-RESTORE.md`: مسیر داده هر کلاینت، پشتیبان اتمیک، بازیابی، حذف امن (logical → purge)، آزمون بازیابی
+- [x] `docs/MODELS.md` + `npm run models:report`: manifest مدل/لایسنس با گیت `checkModelManifest` (هیچ مدلی بدون sha256 اندازه‌گیری‌شده نصب نمی‌شود)
+- [x] تست‌های `apps/web` (۱۲ تست source-contract: consent gate، بدون XSS، storage نسخه‌دار، export surface، RTL/dark)
+- [x] امنیت supply chain: ارتقای `vite` 5.4.21 → **6.4.6** برای رفع RCE بحرانی dev-server (GHSA-p4f5-76q4-ffq7) و esbuild `<=0.24.2` → `npm audit` **۰ آسیب‌پذیری**
+- [x] سیاست فضای دیسک دسکتاپ از probe جدا شد (`headroom_decision`) + probe واقعی `GetDiskFreeSpaceExW` (Windows) و تست خط‌مشی
+- [x] `docs/ACCEPTANCE.md`: چک‌لیست §13 و DoD §14 با شاهد قابل‌تکرار + ۱۴ محدودیت واقعی
+- [x] `docs/THREAT-MODEL.md`: جدول وضعیت کنترل‌ها با ارجاع به تست‌ها
+- [x] `docs/BLOCKERS.md` §15–17 (رمزنگاری at rest، نبود CI/signing/SBOM، dev-server)

@@ -21,7 +21,8 @@
     "tauri:build": "npm run tauri:build --workspace @meeting-intel/desktop",
     "rust:test": "npm run rust:test --workspace @meeting-intel/desktop",
     "android:test": "npm run gradle:test --workspace @meeting-intel/android",
-    "check:native": "node scripts/check-native-sources.mjs"
+    "check:native": "node scripts/check-native-sources.mjs",
+    "models:report": "npm run build --workspace @meeting-intel/ai-adapters && node packages/ai-adapters/scripts/model-report.mjs"
   },
   "engines": {
     "node": ">=20.0.0"

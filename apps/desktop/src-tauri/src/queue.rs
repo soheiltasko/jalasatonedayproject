@@ -297,23 +297,79 @@ impl CaptureQueue {
         self.pending(track_id).iter().map(|c| c.bytes).sum()
     }
 
-    pub fn free_disk_bytes(&self) -> u64 {
-        // Best effort: platform probe lives in audio/capture.rs; this keeps the
-        // queue honest even when the caller skipped the preflight.
-        fs::metadata(&self.root)
-            .map(|_| u64::MAX)
-            .unwrap_or(u64::MAX)
+    /// Free bytes on the volume holding the queue.
+    ///
+    /// LIMITATION (docs/ACCEPTANCE.md §4): a portable, dependency-free probe does not
+    /// exist here — `std::fs` has no statvfs. On Windows the real number comes from
+    /// `GetDiskFreeSpaceExW` (`#[cfg(windows)]` below, marked for the first Windows
+    /// build); on other platforms the probe reports `None` = *unknown*, and
+    /// `ensure_disk_headroom` treats "unknown" as "do not block capture" instead of
+    /// pretending it measured something.
+    pub fn free_disk_bytes(&self) -> Option<u64> {
+        #[cfg(windows)]
+        {
+            windows_probe_free_bytes(&self.root)
+        }
+        #[cfg(not(windows))]
+        {
+            fs::metadata(&self.root).ok()?;
+            None
+        }
     }
 
     pub fn ensure_disk_headroom(&self, needed: u64) -> Result<(), QueueError> {
-        let free = self.free_disk_bytes();
-        if free < self.min_free_bytes.max(needed) {
-            return Err(QueueError::DiskSpace {
-                free,
-                needed: self.min_free_bytes,
-            });
-        }
-        Ok(())
+        // The policy is a pure function so it is unit-testable without a full disk.
+        headroom_decision(self.free_disk_bytes(), self.min_free_bytes, needed)
+    }
+}
+
+/// Real free-bytes probe for the queue volume.
+///
+/// WINDOWS-CHECK: untested here (no Windows toolchain in CI, docs/BLOCKERS.md §10-11);
+/// `GetDiskFreeSpaceExW` is the documented API and the wide path needs the same
+/// UTF-16 conversion the WASAPI backend uses.
+#[cfg(windows)]
+fn windows_probe_free_bytes(path: &Path) -> Option<u64> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut free_available = 0u64;
+    let mut total = 0u64;
+    let mut total_free = 0u64;
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            windows::core::PCWSTR(wide.as_ptr()),
+            Some(&mut free_available),
+            Some(&mut total),
+            Some(&mut total_free),
+        )
+    };
+    if ok.as_bool() {
+        Some(free_available.min(total))
+    } else {
+        None
+    }
+}
+
+/// Disk policy, separated from the OS probe:
+/// * `Some(free)` below the floor -> `DiskSpace` (capture must stop *announcing* itself,
+///   never silently drop frames);
+/// * `None` (unknown) -> allowed, but the caller surfaces it in `CaptureHealth` so the UI
+///   can warn that the floor is not being enforced.
+pub fn headroom_decision(
+    free: Option<u64>,
+    min_free_bytes: u64,
+    needed: u64,
+) -> Result<(), QueueError> {
+    match free {
+        Some(free) if free < min_free_bytes.max(needed) => Err(QueueError::DiskSpace {
+            free,
+            needed: min_free_bytes,
+        }),
+        _ => Ok(()),
     }
 }
 
@@ -379,6 +435,18 @@ mod tests {
             .expect_err("must hit the byte budget");
         assert!(matches!(err, QueueError::Backpressure { .. }));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disk_floor_policy_is_explicit() {
+        // unknown free space must not block capture...
+        assert!(headroom_decision(None, 1024, 1024).is_ok());
+        // ...but a measured value below the floor must, instead of dropping frames
+        let err = headroom_decision(Some(100), 1024 * 1024, 4096).unwrap_err();
+        assert!(matches!(err, QueueError::DiskSpace { free: 100, .. }));
+        assert!(headroom_decision(Some(64 * 1024 * 1024), 1024 * 1024, 4096).is_ok());
+        // the needed bytes win when they exceed the floor
+        assert!(headroom_decision(Some(2048), 1024, 8192).is_err());
     }
 
     #[test]

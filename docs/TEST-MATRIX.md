@@ -98,6 +98,29 @@
 | Rust (desktop) | `queue.rs` · `pipeline.rs` · `db.rs` · `capture.rs` · `companion.rs` · `stt.rs` · `models.rs` · `audio/{mod,mock}.rs` · `lib.rs` | 44 |
 | Kotlin (android) | `CaptureQueueTest` · `SsrfGuardTest` · `EntitiesContractTest` · `WhisperNativeTest` | 21 |
 
+## Web — `apps/web` (Phase 6)
+
+| موضوع | انتظار | وضعیت |
+|---|---|---|
+| بدون شروع ضبط بدون رضایت | gate قبل از `getUserMedia` با پیام فارسی | ✅ |
+| بدون XSS sink | `dangerouslySetInnerHTML`/`innerHTML`/`eval` ممنوع | ✅ |
+| آفلاین/RTL | `lang="fa" dir="rtl"`، بدون CDN | ✅ |
+| storage نسخه‌دار + IndexedDB برای blob | `meeting-intel:records:v1` | ✅ |
+| fallback در برابر storage خراب | sample record به‌جای crash | ✅ |
+| export surface کامل (txt/md/json/srt/vtt/csv) | از `packages/export` | ✅ |
+| تم تاریک/توکن مشترک | `data-theme` + `tokens.css` | ✅ |
+| PWA manifest / service worker | نصب آفلاین | ❌ (`docs/ACCEPTANCE.md` §4) |
+
+## Supply chain & model gate (Phase 6)
+
+| موضوع | ابزار | وضعیت |
+|---|---|---|
+| اسکن وابستگی‌ها | `npm audit` (dev + prod) | ✅ ۰ آسیب‌پذیری (پس از ارتقای vite به ۶.۴.۶) |
+| اسکن secret در repo | grep روی `git ls-files` | ✅ فقط fixture عمدی |
+| گیت مدل/لایسنس | `checkModelManifest` + `npm run models:report` | ✅ ۴ manifest، همه `hash_unverified` |
+| سیاست فضای دیسک جدا از probe | `headroom_decision` + `GetDiskFreeSpaceExW` | ✅ policy تست‌شده (Rust)، probe ویندوز ⏳ |
+| امضا / SBOM / release notes | CI | ❌ (`docs/BLOCKERS.md` §16) |
+
 ## Build / Static
 
 | موضوع | ابزار | وضعیت |
@@ -120,8 +143,9 @@
 | Load | اتصال هم‌زمان ۱۰۰ client به `/v1/events` | production | ⏳ |
 
 > جزئیات محدودیت محیط در `docs/BLOCKERS.md` و ADRها (`docs/adr/`) ثبت شده است.
-> آمار فعلی: **۷۸ تست پاس، ۰ شکست** (contracts 4 · transcript-engine 3 · export 2 ·
-> ai-adapters 11 · api 22 · desktop 20 · android 16) با `npm test`،
-> `npm run build` (exit 0) و `npm run typecheck`.
+> آمار نهایی Phase 6: **۹۳ تست پاس، ۰ شکست**
+> (contracts 4 · transcript-engine 3 · export 2 · ai-adapters 14 · api 22 · web 12 ·
+> desktop 20 · android 16) با `npm test`، `npm run build` و `npm run typecheck` (هر دو exit 0)،
+> `npm run check:native`، `npm run models:report` و `npm audit` → **۰ آسیب‌پذیری**.
 > تست‌های Rust (`cargo test`, ۴۴ test) و Kotlin (`./gradlew testDebugUnitTest`, ۲۱ test) به دلیل نبود
 > toolchain در sandbox **اجرا نشده‌اند** — `docs/BLOCKERS.md` بند ۱۰.

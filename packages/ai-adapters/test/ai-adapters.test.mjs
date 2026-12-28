@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_MODEL_MANIFESTS,
+  checkModelManifest,
+  isAutoDownloadAllowed,
+  modelReadiness,
+  UNVERIFIED_HASH,
   validateProviderBaseUrl,
   checkProviderEndpoint,
   maskSecret,
@@ -180,4 +184,38 @@ test('OpenAiCompatibleAdapter rejects unsafe base URLs at construction', () => {
     () => new OpenAiCompatibleAdapter({ baseUrl: 'file:///etc/passwd' }),
     /Unsafe provider base URL/
   );
+});
+
+test('model manifests refuse unverified checksums (Section 5)', () => {
+  // Every shipped default is deliberately unverified: no measured artifact exists here.
+  assert.ok(DEFAULT_MODEL_MANIFESTS.length >= 4);
+  for (const manifest of DEFAULT_MODEL_MANIFESTS) {
+    const check = checkModelManifest(manifest);
+    assert.equal(check.ok, false, `${manifest.id} must not be installable without a measured hash`);
+    assert.equal(check.reason, 'hash_unverified');
+    assert.equal(manifest.hash, UNVERIFIED_HASH);
+  }
+  const readiness = modelReadiness();
+  assert.equal(readiness.installable, 0);
+  assert.equal(readiness.awaiting_hash, DEFAULT_MODEL_MANIFESTS.length);
+  assert.equal(readiness.total, DEFAULT_MODEL_MANIFESTS.length);
+});
+
+test('a verified manifest becomes installable, a corrupt one does not', () => {
+  const base = DEFAULT_MODEL_MANIFESTS[0];
+  const good = { ...base, hash: 'a'.repeat(64) };
+  assert.equal(checkModelManifest(good).ok, true);
+  assert.equal(checkModelManifest({ ...good, hash: 'not-a-hash' }).reason, 'hash_malformed');
+  assert.equal(checkModelManifest({ ...good, license: '  ' }).reason, 'license_missing');
+  assert.equal(checkModelManifest({ ...good, size_bytes: 0 }).reason, 'size_invalid');
+  assert.equal(checkModelManifest({ ...good, languages: [] }).reason, 'languages_missing');
+  assert.equal(checkModelManifest({ ...good, min_ram_mb: 0 }).reason, 'ram_unstated');
+  assert.equal(checkModelManifest({ ...good, backend: 'magic' }).reason, 'backend_unsupported');
+});
+
+test('auto-download is limited to permissive licenses', () => {
+  assert.equal(isAutoDownloadAllowed('MIT'), true);
+  assert.equal(isAutoDownloadAllowed('apache-2.0'), true);
+  assert.equal(isAutoDownloadAllowed('CC-BY-NC-4.0'), false, 'non-commercial needs explicit user confirmation');
+  assert.equal(isAutoDownloadAllowed(''), false);
 });

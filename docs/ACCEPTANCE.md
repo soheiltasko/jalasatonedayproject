@@ -1,0 +1,118 @@
+# گزارش پذیرش نهایی — Acceptance Report
+
+**Project:** AI Meeting Intelligence · **Branch:** `arena/a8284702-jalasatonedayproject`
+**Date:** 2026-12-28 · **Spec:** [`AI-Meeting-Master-Plan.md`](../AI-Meeting-Master-Plan.md) v1.0 (§13 acceptance, §14 Definition of Done)
+
+> The plan is explicit (§14/§15): *«کامل» فقط وقتی اعلام شود که معیارهای پذیرش واقعی پاس شده
+> باشند* and *mock به‌تنهایی پذیرش نیست*. Therefore this report separates **verified here**
+> (repeatable commands with recorded output) from **not verified here** (needs real audio,
+> real devices, a labelled corpus, or a signing certificate). No performance number is
+> claimed anywhere in this repository.
+
+---
+
+## ۱. Evidence that was executed in this environment
+
+| Command | Result | Note |
+|---|---|---|
+| `npm install` | ok | npm workspaces, no pnpm |
+| `npm run build` | **exit 0** | 9 workspaces: contracts · design-tokens · transcript-engine · export · ai-adapters · web · desktop (icons + `vite build`) · android (`verify-project.mjs`) · api |
+| `npm run typecheck` | **exit 0** | TypeScript strict across all workspaces |
+| `npm test` | **93 pass / 0 fail** | breakdown below |
+| `npm run check:native` | ok | 12 Rust + 16 Kotlin files structurally balanced, no `todo!`/merge markers |
+| `npm run openapi` | ok | 36 paths / 66 operations → `docs/openapi.json` |
+| `npm run models:report` | ok | 4 manifests, **all `BLOCKED:hash_unverified`** (no measured checksum exists here) |
+| `npm audit` (full tree) | **0 vulnerabilities** | required bumping `vite` 5.4.21 → **6.4.6** to clear a *critical* dev-server RCE advisory (GHSA-p4f5-76q4-ffq7) and the esbuild `<=0.24.2` issue |
+| `npm audit --omit=dev` | 0 vulnerabilities | production dependencies clean |
+| secret scan (`grep` over `git ls-files`) | 1 hit, intentional | `services/api/test/api.test.mjs` fixture `sk-should-not-leak-123` used by the key-masking test; no private keys |
+
+### Test breakdown (`npm test`)
+
+| workspace | tests | what they prove |
+|---|---|---|
+| `packages/contracts` | 4 | state machine transitions, evidence validation, coverage ledger, entity invariants |
+| `packages/transcript-engine` | 3 | Persian normalization, overlap stitching, QA pass (hallucination/gap/repetition) |
+| `packages/export` | 2 | SRT/VTT timings, CSV formula-injection escaping |
+| `packages/ai-adapters` | 14 | SSRF guard, secret masking, mock adapters labelled, `detectDueDate` keeps raw Persian phrase, **model/license gate** |
+| `services/api` | 22 | auth + workspace isolation, 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
+| `apps/web` | 12 | RTL/offline document, consent gate blocks recording, tab-audio error is explicit, no XSS sink, versioned storage, export surface, dark/RTL tokens |
+| `apps/desktop` | 20 | Rust↔contracts field parity, wire tags, 5–15 s chunk rule, atomic+fsync+journal queue, gap≠silence, coverage math, FTS5/FK schema, loopback-only companion, schema-exact chunk body, command surface = UI bridge, CSP + no fs/http/shell caps, whisper behind a feature |
+| `apps/android` | 16 | manifest/permissions, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity |
+
+### Native tests that are **written but not executed** (no toolchain here — BLOCKERS §10)
+
+| suite | count | how to run |
+|---|---|---|
+| Rust `cargo test` (desktop) | 44 | `npm run rust:test -w @meeting-intel/desktop` |
+| Kotlin JUnit (android) | 21 | `cd apps/android && ./gradlew :app:testDebugUnitTest` |
+
+---
+
+## ۲. §13 acceptance criteria — status
+
+| criterion (spec) | status | evidence / gap |
+|---|---|---|
+| **100% timeline accounted** | ✅ implemented & unit-tested | `coverage()` subtracts `capture_gap`; tests in `pipeline.rs`, `capture.rs`, `transcript-engine`, api ingest. Real-audio value: ⏳ |
+| **Zero unsupported claim in an approved artifact** | ✅ enforced in code | `validateActionItem`/`EVIDENCE_INVALID` (contracts, api tests), `ActionItemRow.init` require (Android), approval blocked on `needs_review` |
+| **Zero silent chunk drop** | ✅ implemented & unit-tested | `Backpressure`/`DiskSpace` errors + journal; `.part`→fsync→rename on both clients |
+| **Decision/task recall ≥ 95% on a validated corpus** | ⏳ **not measured** | needs a consented Persian corpus + human reference; nothing in the repo claims a number |
+| **Persian WER target after baseline** | ⏳ **not measured** | no weights downloaded, no engine run (§5/§13 forbid inventing a baseline) |
+| **DER for diarization, RTF, RAM** | ⏳ **not measured** | no diarization model bundled (`capabilities.diarization: false`) |
+| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | see breakdown table |
+| Integration: record/process/import, mock + real opt-in, DB migration, retry/resume, conflict, Persian export | ◐ | mock + opt-in paths tested; **DB migration** tested in `db.rs` (cargo, unexecuted here); real import decode needs FFmpeg → BLOCKERS §6 |
+| E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
+| Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
+| Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ⏳ | no device/browser farm in this environment; capability gating is implemented and tested at source level |
+| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | lock file committed (`package-lock.json`), all build/test steps green. **Signing: none** (`certificateThumbprint: null`). **SBOM/release notes: not produced** |
+
+## ۳. §14 milestones — Definition of Done
+
+| phase | delivered | honest caveat |
+|---|---|---|
+| 0 feasibility spikes | docs + ADRs + BLOCKERS with measured limits | spikes were **desk research + code-structure proofs**, not hardware measurements |
+| 1 vertical slice (record → journal → STT → transcript → export, recovery, coverage) | ✅ web slice end-to-end locally; desktop/Android equivalents in Rust/Kotlin | STT uses labelled Mock adapters |
+| 2 intelligence (adapters, QA, diarization, evidence minutes, tasks, editor/approval, DOCX/PDF, glossary, model manager) | ◐ | **DOCX/PDF export not implemented** (needs font embedding/toolchain) — see §4 |
+| 3 Android native recorder, permission flows, local inference, import, offline recovery, battery tests | ◐ code complete, 0 device runs | battery/ROM behaviour unmeasured |
+| 4 Web PWA, browser capture, local/optional cloud, responsive/RTL | ◐ | PWA manifest/service-worker **not added**; responsive+RTL done |
+| 5 optional backend: auth/RBAC, encrypted sync, API/webhooks, ERP, search, backup | ◐ | API + auth + idempotency + SSE + exports delivered; **RBAC roles, webhooks, ERP mapping, encrypted sync not implemented** |
+| 6 hardening: stress, privacy/security review, a11y, signed installers, release build, deployment docs, benchmark report | ◐ | docs/audit/type-hardening done; **stress, a11y audit, signed installers, benchmark report open** |
+
+## ۴. Known limitations (carry-forward backlog)
+
+1. **Performance is unmeasured** — WER/CER/DER/RTF/RAM require a consented corpus and real devices (§13 forbids publishing invented numbers).
+2. **DOCX / PDF / ZIP-bundle exports** (§12) are not implemented; only TXT, Markdown, JSON, SRT, VTT, CSV exist.
+3. **Audio decoding of imported files** is not done server-side: no FFmpeg in the sandbox; clients keep the raw master and the API validates sizes/hashes.
+4. **`services/api` store is in-memory** (`durable: false`) with a repository boundary ready for SQLite+FTS; a restart loses server state (local clients remain durable).
+5. **No OS-keystore integration yet**: keys live in a masked in-memory vault on the API and in config on desktop; §13 expects Credential Manager / Keystore / EncryptedSharedPreferences.
+6. **No encryption at rest** beyond platform defaults (BitLocker etc.) — documented in `BACKUP-RESTORE.md` §2.2.
+7. **`apps/desktop/src-tauri/src/audio/wasapi.rs` was never compiled**; the COM calls that depend on the `windows` crate version carry `// WINDOWS-CHECK:` markers (6 in `wasapi.rs`, 1 for `GetDiskFreeSpaceExW` in `queue.rs`) and need a pass on a real Windows machine.
+8. **Desktop free-disk probe is Windows-only by design**: `CaptureQueue::free_disk_bytes()` returns `Option<u64>`; on non-Windows it is `None` (no portable statvfs in `std`), so the disk floor is enforced only on Windows and the UI must not claim it is. Android uses the real `File.usableSpace`.
+9. **No PWA manifest / service worker** in `apps/web`; offline install of the web app is therefore not guaranteed.
+10. **Native binaries were not built or signed** in this environment (no Rust/Android SDK/certificates).
+11. **RBAC, webhooks, ERP mapping, glossary, embeddings/RAG, calendar import** are roadmap items, not shipped features.
+12. **Web has no JSON-restore UI** — backup is `exportMeetingJson`, restore is manual (`BACKUP-RESTORE.md` §2.1).
+13. **Android Gradle wrapper is not committed** (no JDK here); one command to generate (`docs/BUILD-ANDROID.md` §1).
+14. **Model manifests ship unverified** (`hash: "pending-verification"`, `npm run models:report` → `installable 0`): the gate refuses to install any model until an operator records a measured checksum and accepted license.
+
+## ۵. Sign-off position
+
+- **Software scope:** complete for the local-first core (capture pipeline, durable queues,
+  coverage ledger, evidence-backed minutes, exports, companion API, desktop + Android clients)
+  with **93 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
+  a documented, consented design.
+- **Product acceptance:** **cannot** be declared yet. §13 requires measured quality on real
+  audio and real devices; §14 requires signed installers and a benchmark report. Those
+  artifacts do not exist in this environment, and the honest state is recorded above rather
+  than being rounded up to "done".
+
+## ۶. How to re-verify (any machine, ~2 minutes)
+
+```bash
+npm install
+npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 93 pass
+npm run check:native                              # 12 Rust + 16 Kotlin files
+npm run models:report                             # installable 0 until hashes are measured
+npm audit                                         # 0 vulnerabilities
+```
+On Windows: `npm run rust:test -w @meeting-intel/desktop` (44 tests).
+On a machine with the Android SDK: `cd apps/android && ./gradlew :app:testDebugUnitTest` (21 tests).

@@ -1,0 +1,152 @@
+# AI Meeting Intelligence — دستیار امن جلسات
+
+**ضبط، رونویسی و صورت‌جلسه مستند جلسات — محلی‌اول، فارسی‌محور، با شاهد.**
+
+Record meetings (mic + system audio) on your own machine, transcribe them with a local
+engine, and produce minutes where **every decision and action item points back to a
+timestamped quote from the transcript.** Nothing leaves the device unless you pair a
+companion or explicitly enable a provider.
+
+> **Status / وضعیت:** Phases 0–6 of [`AI-Meeting-Master-Plan.md`](AI-Meeting-Master-Plan.md)
+> are implemented. `npm run build && npm run typecheck && npm test` → **93 tests pass, 0 fail**.
+> Native binaries (Windows installer, Android APK) are **not** built or signed here, and no
+> WER/DER/RTF benchmark was measured — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (what is
+> proven vs. what still needs real devices) and [docs/BLOCKERS.md](docs/BLOCKERS.md).
+
+---
+
+## ۱. راهنمای سریع (Persian quick start)
+
+### پیش‌نیاز
+- Node.js ≥ 20 (تست‌شده با 22) و npm ≥ 10. **pnpm لازم نیست.**
+- برای وب: مرورگر مدرن با `MediaRecorder`. برای ضبط تب: Chrome/Edge (Firefox از `getDisplayMedia` صوتی پشتیبانی نمی‌کند).
+
+```bash
+npm install                 # همان npm workspaces، بدون ابزار اضافه
+npm run build               # build کل monorepo (exit 0)
+npm test                    # 93 test: contracts/engine/export/adapters/api/web/desktop/android
+npm run typecheck           # TypeScript strict در همه پکیج‌ها
+```
+
+### ۱.۱ وب‌اپ (مسیر کاملاً آفلاین)
+```bash
+npm run dev:web             # http://localhost:5173  (RTL فارسی)
+```
+- **جلسه جدید** → تیک رضایت → **شروع ضبط** (میکروفون) یا **ضبط تب** (صدای Meeting/Teams).
+- همه‌چیز در `localStorage` + `IndexedDB` مرورگر شما می‌ماند؛ هیچ درخواست شبکه‌ای به بیرون
+  ارسال نمی‌شود.
+- **جلسات → جزئیات** → پخش صوت، رونویسی زمان‌دار، تب‌های صورت‌جلسه/وظایف/کیفیت،
+  خروجی TXT/MD/JSON/SRT/VTT/CSV.
+- **پرسش از AI** فقط روی بخش‌های مرتبط با سوال اجرا می‌شود (context pack) و پاسخ با شاهد
+  نمایش داده می‌شود.
+- **وارد کردن فایل** (WAV/MP3/M4A/MP4/WebM/FLAC) برای جلسات قبلی.
+
+### ۱.۲ سرویس همراه (API) — اختیاری
+```bash
+npm run dev:api             # 127.0.0.1:8787، token = dev-local-token
+open http://127.0.0.1:8787/console   # کنسول عملیاتی فارسی
+npm run openapi             # بازتولید docs/openapi.json (36 path / 66 operation)
+```
+API فقط روی loopback bind می‌شود مگر `MI_ALLOW_REMOTE=1`. جدول کامل متغیرها:
+[docs/API.md](docs/API.md).
+
+### ۱.۳ دسکتاپ ویندوز (Tauri 2 + Rust)
+```bash
+npm run dev:desktop         # فقط UI (vite) — برای توسعه وب‌ویو
+npm run rust:test --workspace @meeting-intel/desktop   # 44 cargo test (نیازمند cargo)
+npm run tauri:build --workspace @meeting-intel/desktop # نصب‌کننده NSIS/MSI
+```
+راهنمای کامل و پیش‌نیازها (MSVC، WebView2، FFmpeg، whisper.cpp):
+[docs/BUILD-DESKTOP.md](docs/BUILD-DESKTOP.md) · تصمیمات: [docs/adr/0003](docs/adr/0003-desktop-capture-stack.md)
+
+### ۱.۴ اندروید (Kotlin/Compose)
+```bash
+cd apps/android && gradle wrapper --gradle-version 8.7   # یک‌بار
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+پیش‌نیاز: Android SDK 35 + JDK 17 (NDK فقط برای موتور محلی).
+[docs/BUILD-ANDROID.md](docs/BUILD-ANDROID.md) · تصمیمات: [docs/adr/0004](docs/adr/0004-android-capture-stack.md)
+
+---
+
+## 2. Quick start (English)
+
+| I want to… | Command | Where it runs |
+|---|---|---|
+| Try the app with no install | `npm run dev:web` | browser, offline, data stays in the browser |
+| Run the companion API | `npm run dev:api` | `127.0.0.1:8787`, bearer-token pairing |
+| Verify the whole repo | `npm run build && npm test` | CI-safe, no network needed |
+| Build the Windows recorder | `npm run tauri:build -w @meeting-intel/desktop` | Windows 10/11 x64 + Rust + MSVC |
+| Build the Android recorder | `./gradlew :app:assembleDebug` | API 26+, `minSdk 26 / targetSdk 35` |
+| Lint native sources without a toolchain | `npm run check:native` | any machine with Node |
+
+Deployment (static hosting, systemd unit, TLS, pairing over LAN):
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Backup/restore and secure deletion:
+[docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md). Models, licenses and the install gate:
+[docs/MODELS.md](docs/MODELS.md). Security controls with test references:
+[docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
+
+---
+
+## 3. What is in the box
+
+```text
+packages/contracts        583 lines  domain model, state machine, validators (single source of truth)
+packages/transcript-engine 215       Persian normalization, overlap stitching, coverage ledger, QA pass
+packages/export           226        TXT · Markdown · JSON · SRT · VTT · CSV (formula-injection safe)
+packages/ai-adapters      1130       STT/LLM/Diarization ports, Mock adapters, SSRF guard, model gate
+packages/design-tokens     90        light/dark tokens, Persian typography, RTL
+apps/web                 1663       React 18 + Vite, 8 screens, IndexedDB + MediaRecorder
+apps/desktop             5329       Tauri 2 + Rust: WASAPI capture, durable queue, SQLite, whisper
+apps/android             2888       Kotlin/Compose: FGS recorder, AudioPlaybackCapture, Room
+services/api             5937       Fastify companion: 36 paths, SSE, jobs, exports, OpenAPI 3.1
+docs/                             PLAN · ARCHITECTURE · API · THREAT-MODEL · TEST-MATRIX · BLOCKERS
+                                      · ACCEPTANCE · DEPLOYMENT · MODELS · BACKUP-RESTORE
+                                      · BUILD-DESKTOP · BUILD-ANDROID · adr/0001…0004
+```
+
+## 4. Non-negotiable rules the code enforces
+
+1. **Consent before capture.** Web refuses to start recording until the consent checkbox is
+   ticked; desktop writes a `consent_record` row; Android shows a persistent, ongoing
+   notification for the whole session ([docs/THREAT-MODEL.md](docs/THREAT-MODEL.md)).
+2. **Audio is never silently dropped.** Overflow surfaces `Backpressure` / `DiskSpace`
+   errors; a dropped packet becomes a `capture_gap` span, never silence
+   (`apps/desktop/src-tauri/src/queue.rs`, `apps/android/.../CaptureQueue.kt`).
+3. **Every claim has an evidence span.** Action items and decisions carry `segment_id` +
+   quote + timings; unverified items land in `needs_review` and block approval
+   (`packages/contracts/src/validate.ts`).
+4. **Local-first, cloud opt-in.** `MI_ALLOW_NETWORK=1` **and** an explicit per-request
+   `allow_network: true` are both required before any provider is contacted
+   (`services/api/src/security.ts`).
+5. **No functional number is claimed without a benchmark.** Persian WER, diarization DER and
+   RTF are *not* reported as targets achieved — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md).
+
+## 5. Testing
+
+```bash
+npm test                # 93 Node tests (25 core + 22 api + 12 web + 20 desktop + 16 android)
+npm run check:native    # structural lint of 12 Rust + 16 Kotlin files
+npm run models:report   # model/license gate: which models may actually install
+npm audit               # 0 vulnerabilities (dev + prod)
+# On machines with the right toolchain:
+npm run rust:test -w @meeting-intel/desktop      # 44 Rust tests
+cd apps/android && ./gradlew :app:testDebugUnitTest   # 21 Kotlin tests
+```
+Coverage of the acceptance criteria: [docs/TEST-MATRIX.md](docs/TEST-MATRIX.md).
+What was **not** executed here and why: [docs/BLOCKERS.md](docs/BLOCKERS.md) §10–14.
+
+## 6. Repository map
+
+- Plan/checklist: [docs/PLAN.md](docs/PLAN.md)
+- Architecture & data flow: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- API contract: [docs/API.md](docs/API.md) · [docs/openapi.json](docs/openapi.json)
+- Decisions: [docs/adr/](docs/adr/)
+- Acceptance report: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)
+
+## 7. License & distribution
+
+Source is provided under the repository license. Bundled model weights are **not**
+redistributed by this project: manifests are shipped with
+`hash: "pending-verification"` and the install gate refuses them until you record a measured
+checksum and accepted license ([docs/MODELS.md](docs/MODELS.md)).

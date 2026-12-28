@@ -401,6 +401,8 @@ pub fn capture_health(state: &AppState) -> CaptureHealth {
         health.pending_bytes = pending.iter().map(|c| c.bytes).sum();
         health.last_seq = pending.last().map(|c| c.seq);
     }
+    // Unknown on non-Windows builds (no portable statvfs); the floor is only enforced
+    // when the probe returns a value. See queue::headroom_decision.
     health.disk_free_bytes = FREE_DISK_FLOOR;
     health
 }

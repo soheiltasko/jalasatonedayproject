@@ -51,6 +51,95 @@ export const DEFAULT_MODEL_MANIFESTS: readonly ModelManifest[] = [
   },
 ];
 
+/**
+ * Model/license gate (Section 5 + Section 13 of the master plan).
+ *
+ * `DEFAULT_MODEL_MANIFESTS` ships with `hash: 'pending-verification'` on purpose: we refuse
+ * to publish checksums we have not measured against a real downloaded artifact. Nothing in
+ * the product may *install* or *run* a model whose manifest is still unverified, so both
+ * native clients call `checkModelManifest` before touching disk.
+ */
+export const UNVERIFIED_HASH = 'pending-verification';
+
+/** Licenses we will fetch automatically. Anything else needs an explicit user confirmation. */
+export const AUTO_DOWNLOAD_LICENSES: readonly string[] = ['MIT', 'Apache-2.0', 'BSD-3-Clause', 'CC0-1.0'];
+
+export type ModelCheckReason =
+  | 'ok'
+  | 'hash_unverified'
+  | 'hash_malformed'
+  | 'license_missing'
+  | 'license_requires_confirmation'
+  | 'size_invalid'
+  | 'languages_missing'
+  | 'ram_unstated'
+  | 'backend_unsupported';
+
+const SUPPORTED_BACKENDS: readonly ModelManifest['backend'][] = [
+  'whisper.cpp',
+  'onnx',
+  'llama.cpp',
+  'ollama',
+  'cloud',
+  'mock',
+];
+
+export function checkModelManifest(manifest: ModelManifest): { ok: boolean; reason: ModelCheckReason; detail?: string } {
+  if (!manifest.hash || manifest.hash === UNVERIFIED_HASH) {
+    return { ok: false, reason: 'hash_unverified', detail: `${manifest.id} has no measured sha256` };
+  }
+  if (!/^[a-f0-9]{8,128}$/i.test(manifest.hash)) {
+    return { ok: false, reason: 'hash_malformed', detail: manifest.hash };
+  }
+  if (!manifest.license || !manifest.license.trim()) {
+    return { ok: false, reason: 'license_missing' };
+  }
+  if (!(manifest.size_bytes > 0)) {
+    return { ok: false, reason: 'size_invalid', detail: String(manifest.size_bytes) };
+  }
+  if (!manifest.languages.length) {
+    return { ok: false, reason: 'languages_missing' };
+  }
+  if (!(manifest.min_ram_mb > 0)) {
+    return { ok: false, reason: 'ram_unstated' };
+  }
+  if (!SUPPORTED_BACKENDS.includes(manifest.backend)) {
+    return { ok: false, reason: 'backend_unsupported', detail: manifest.backend };
+  }
+  return { ok: true, reason: 'ok' };
+}
+
+/**
+ * Whether the app may download the artifact on its own. Non-free or research-only licenses
+ * are still installable, but only after the user explicitly accepted the license text.
+ */
+export function isAutoDownloadAllowed(license: string): boolean {
+  const normalized = license.trim().toLowerCase();
+  return AUTO_DOWNLOAD_LICENSES.some((allowed) => allowed.toLowerCase() === normalized);
+}
+
+/** Summary used by the Model Center screen and by `npm run models:report`. */
+export function modelReadiness(): {
+  total: number;
+  installable: number;
+  awaiting_hash: number;
+  needs_license_confirmation: number;
+} {
+  let installable = 0;
+  let awaiting_hash = 0;
+  let needs_license_confirmation = 0;
+  for (const manifest of DEFAULT_MODEL_MANIFESTS) {
+    const check = checkModelManifest(manifest);
+    if (!check.ok) {
+      if (check.reason === 'hash_unverified') awaiting_hash += 1;
+      continue;
+    }
+    if (!isAutoDownloadAllowed(manifest.license)) needs_license_confirmation += 1;
+    installable += 1;
+  }
+  return { total: DEFAULT_MODEL_MANIFESTS.length, installable, awaiting_hash, needs_license_confirmation };
+}
+
 export interface SttTranscribeRequest {
   meeting_id: string;
   track_id: string;

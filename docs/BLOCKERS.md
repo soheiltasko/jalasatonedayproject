@@ -49,3 +49,18 @@
     هر دو **صریحاً** گزارش «موتور محلی موجود نیست» می‌دهند (بخش ۱۶).
 14. **Gradle wrapper commit نشده:** jar باینری wrapper در sandbox قابل‌تولید نیست؛
     `docs/BUILD-ANDROID.md` دستور `gradle wrapper --gradle-version 8.7` را می‌دهد.
+
+## محدودیت‌های ثبت‌شده در Phase 6 (نهایی‌سازی)
+
+15. **رمزنگاری at rest انجام نمی‌شود:** فایل‌های chunk و دیتابیس‌ها با اجازه‌های عادی
+    فایل‌سیستم نوشته می‌شوند؛ امنیت اضافه‌ای از اپ انتظار نرود — BitLocker/eCryptfs و
+    کوفیه‌های OS مسئول‌اند. کلید provider هم در vault in-memory (API) و config (دسکتاپ)
+    می‌ماند؛ اتصال به Windows Credential Manager / Android Keystore هنوز پیاده نشده است
+    (بخش ۱۳ سند مادر آن را خواسته).
+16. **CI/CD و انتشار انجام نشده:** در این ریپو pipeline اجرا نمی‌شود؛ هیچ artifact امضا نشده،
+    SBOM تولید نشده، release notes نوشته نشده و installer/APK ساخته نشده است. آنچه اینجا
+    اجرا شد: build، typecheck، ۹۳ تست Node، `check:native`، `npm audit` و secret scan.
+17. **دستگاه dev با `--host 0.0.0.0` بالا می‌آید** (برای preview sandbox). این حالت فقط روی
+    شبکه مورداعتماد مجاز است؛ آسیب‌پذیری بحرانی Vite که این مسیر را خطرناک می‌کرد با ارتقا به
+    `vite@6.4.6` برطرف شد (`npm audit` → ۰). برای محیط کاربر نهایی، `npm run build` و سرو
+    کردن پوشه `apps/web/dist` پشت HTTPS توصیه می‌شود.
