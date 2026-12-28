@@ -128,7 +128,7 @@ docs/                             PLAN · ARCHITECTURE · API · THREAT-MODEL ·
 
 ```bash
 npm test                # 117 tests (23 packages + 22 api + 12 web + 25 desktop + 18 android + 16 CI)
-npm run test:ci         # 10 tests validating .github/workflows/ci.yml
+npm run test:ci         # repo-level tests validating .github/workflows/ci.yml
 npm run check:native    # structural lint of 12 Rust + 16 Kotlin files
 npm run models:report   # model/license gate: which models may actually install
 npm audit               # 0 vulnerabilities (dev + prod)

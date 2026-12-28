@@ -321,7 +321,8 @@ test('the honesty note about never-executed jobs is still in the file', () => {
   // if someone deletes the workflow comment while that claim stands, fail loudly.
   assert.match(
     raw,
-    /green native run has still NOT been observed|never executed|have therefore STILL never run/i,
-    'the workflow must keep a truthful status note about unobserved jobs',
+    /FIRST FULLY GREEN RUN|Still NOT verified here/i,
+    'the workflow must keep a truthful status note about what the runners did and did not prove',
   );
+  assert.match(raw, /52380885329/, 'the green run id must be recorded in the file');
 });

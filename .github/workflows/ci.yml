@@ -4,20 +4,21 @@ name: CI
 # build. The steps below are exactly the commands that are reproducible locally, so a green
 # CI run means the same evidence a reviewer can reproduce on their own machine.
 #
-# RUN HISTORY (kept honest - docs/ACCEPTANCE.md §2, docs/BLOCKERS.md §16):
-#   run 52260872023 - workflow-validation failure, 0 jobs created (empty `with:` block and a
-#                     plain-scalar step name containing ": "). Fixed.
-#   run 52370977955 - all three jobs executed and all three failed:
-#                     Node build exit 2 `Cannot find module '@meeting-intel/contracts'`
-#                       (root `npm run build --workspaces` is alphabetical, not topological);
-#                     Android exit 1 at `gradle wrapper` (no Gradle on ubuntu-24.04 images);
-#                     Desktop exit 101 inside `cargo test --lib` (first real compile of the
-#                       4,239-line Rust crate - errors surfaced as annotations below).
-#   -> Node job is GREEN on a real runner. A green native run has still NOT been observed:
-#      the Android AGP DSL bug (`file =` -> `path = file(...)`, native bridge now opt-in via
-#      MI_ANDROID_NATIVE=1) is fixed, and scripts/ci-report.sh now converts rustc/gradle output
-#      into annotations because the runner log itself is not fetchable from the review box.
-
+# RUN HISTORY (kept honest - docs/ACCEPTANCE.md §1/§2, docs/BLOCKERS.md §16):
+#   52260872023 - workflow-validation failure, 0 jobs (empty `with:` block, `": "` in a step name).
+#   52372139548 - all 3 jobs ran; Node failed on an alphabetical (non-topological) workspace
+#                 build, Android on a missing Gradle distribution, Windows on cargo errors whose
+#                 log was unreadable from the review environment.
+#   52374288306 .. 52379999236 - iterative fixes; `ci-logs/` (scripts/ci-log.sh) carried the real
+#                 rustc/kotlinc diagnostics back into git: tauri.conf schema field, ModelManifest
+#                 field names, Compose plugin, WASAPI feature quarantine, MutexGuard moves,
+#                 //! ordering, read-only fsync (Windows), 4 self-inflicted test-fixture bugs.
+#   52380885329 - FIRST FULLY GREEN RUN: Node (build, typecheck, 117 tests, openapi snapshot
+#                 diff, models:report, npm audit), Windows `cargo test --lib` (45 tests) and
+#                 Android `:app:testDebugUnitTest` (21 tests) + `:app:assembleDebug` all passed.
+#   Still NOT verified here: the WASAPI backend (default-off `wasapi` feature, 13 binding errors
+#   listed in docs/BUILD-DESKTOP.md §5.1), real audio devices, real handsets, artifact signing,
+#   SBOM and any WER/DER/RTF number (docs/BENCHMARKS.md).
 on:
   push:
     branches: [main, "arena/**"]

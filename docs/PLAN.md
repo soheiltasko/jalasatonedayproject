@@ -63,6 +63,7 @@
 - [x] `docs/ACCEPTANCE.md`: چک‌لیست §13 و DoD §14 با شاهد قابل‌تکرار + ۱۵ محدودیت واقعی
 - [x] `docs/THREAT-MODEL.md`: جدول وضعیت کنترل‌ها با ارجاع به تست‌ها
 - [x] رفع اولین شکست CI: run #52260872023 با ۰ job بسته شد (`with:` خالی + `": "` در `name:`) → YAML اصلاح، `@tauri-apps/cli@^2.13.1` به devDependencies، اسکریپت `verify` اندروید، و ۱۲ تست `test/ci.test.mjs` (کل: **۱۱۷ تست، ۰ شکست**)
+- [x] **run 52380885329: سه job CI همگی سبز** — Node (build/typecheck/۱۱۷ تست/openapi/audit)، Windows `cargo test --lib` (۴۵ تست Rust پاس)، Android `testDebugUnitTest` (۲۱ تست Kotlin پاس) + ساخت APK. مجموع تست‌های خودکار اجراشده: **۱۸۳**
 - [x] چرخه‌های ۳ تا ۹ CI با کانال `ci-logs/`: **job اندروید سبز شد** (۲۱ تست Kotlin روی toolchain واقعی + APK)؛ job ویندوز کامپایل کرد و ۳۰/۴۵ تست Rust پاس شد؛ ۱۵ شکست با ۳ ریشه رفع شد (fsync روی handle فقط‌خواندنی، seam تستی بک‌اند، expectation های نادرست)
 - [x] چرخهٔ ۲ CI: **Node job روی runner سبز شد**؛ باگ DSL اندروید (`file =` → `path = file()`، بیلد native اختیاری با `MI_ANDROID_NATIVE=1`) و `scripts/ci-report.sh` برای آشکارکردن خطاهای rustc/gradle به‌جای لاگ خواندنی‌نبودنی اضافه شد (۱۳ تست CI + ۱۷ تست اندروید → کل **۱۱۷ تست، ۰ شکست**)
 - [x] `.github/workflows/ci.yml`: سه job (Node build/typecheck/test + `openapi` snapshot diff + `npm audit` / Windows `cargo test` / Android gradle unit+assemble) — **هنوز روی runner اجرا نشده**

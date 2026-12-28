@@ -26,7 +26,17 @@
 | `npm audit --omit=dev` | 0 vulnerabilities | production dependencies clean |
 | secret scan (`grep` over `git ls-files`) | 1 hit, intentional | `services/api/test/api.test.mjs` fixture `sk-should-not-leak-123` used by the key-masking test; no private keys |
 
-### CI: the first real run failed, and that is recorded here
+### CI: ten cycles, ending in a fully green run
+
+**Run `52380885329` (commit `aec0aa5`): all three jobs pass on real runners** — Node
+(build · typecheck · 117 tests · `check:native` · openapi snapshot diff · `models:report` ·
+`npm audit`), Windows `cargo test --lib` (**45 Rust tests**), Android
+`:app:testDebugUnitTest` (**21 Kotlin tests**) + `:app:assembleDebug` (APK artifact).
+Automated test total across the three toolchains: **183**.
+
+Everything the runners proved is listed below, including the failures that came first, because
+each one was a real defect in this repository:
+
 
 `.github/workflows/ci.yml` was pushed and GitHub created run `52260872023`
 (**`completed / failure`, 0 jobs**, `billable: {}`): `gh run view` reported
@@ -63,16 +73,19 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | `packages/ai-adapters` | 14 | SSRF guard, secret masking, mock adapters labelled, `detectDueDate` keeps raw Persian phrase, **model/license gate** |
 | `services/api` | 22 | auth + workspace isolation, 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
 | `apps/web` | 12 | RTL/offline document, consent gate blocks recording, tab-audio error is explicit, no XSS sink, versioned storage, export surface, dark/RTL tokens |
-| `apps/desktop` | 20 | Rust↔contracts field parity, wire tags, 5–15 s chunk rule, atomic+fsync+journal queue, gap≠silence, coverage math, FTS5/FK schema, loopback-only companion, schema-exact chunk body, command surface = UI bridge, CSP + no fs/http/shell caps, whisper behind a feature |
-| `test/` (repo-level CI) | 13 | workflow YAML validity, no empty `with:`, pinned actions, every referenced npm script exists, root `npm ci` only, wrapper-before-gradlew ordering, tauri CLI present, spec guards |
-| `apps/android` | 17 | manifest/permissions, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity |
+| `apps/desktop` | 26 | Rust↔contracts field parity, wire tags, 5–15 s chunk rule, atomic+fsync+journal queue, gap≠silence, coverage math, FTS5/FK schema, loopback-only companion, schema-exact chunk body, command surface = UI bridge, CSP + no fs/http/shell caps, whisper behind a feature |
+| `test/` (repo-level CI) | 16 | workflow YAML validity, no empty `with:`, pinned actions, every referenced npm script exists, root `npm ci` only, wrapper-before-gradlew ordering, tauri CLI present, spec guards |
+| `apps/android` | 18 | manifest/permissions, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity, **the Compose Compiler Gradle plugin coordinate that CI proved** |
+| **total** | **117** | |
+| **plus native (CI)** | **45 Rust + 21 Kotlin** | run 52380885329 |
+| **automated tests across toolchains** | **183** | all green in run 52380885329 |
 
 ### Native suites — what the runners actually executed
 
 | suite | count | executed where | result |
 |---|---|---|---|
-| Rust `cargo test --lib` (desktop) | 45 | windows-latest, runs 52378618539 → 52379999236 | 30 → **41 pass / 4 fail**; the last 4 were fixture bugs, fixed |
-| Kotlin JUnit (android) | 21 | ubuntu-latest, run 52378618539 | **PASSED — green job + debug APK artifact** |
+| Rust `cargo test --lib` (desktop) | 45 | windows-latest, run 52380885329 | **45 / 45 PASSED** (suite runtime 1.11 s measured in an earlier run) |
+| Kotlin JUnit (android) | 21 | ubuntu-latest, run 52380885329 | **21 / 21 PASSED + debug APK built** |
 | WASAPI backend | 0 | never | quarantined behind `--features wasapi`; 13 binding errors listed in `docs/BUILD-DESKTOP.md` §5.1 |
 
 ---
@@ -87,7 +100,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | **Decision/task recall ≥ 95% on a validated corpus** | ⏳ **not measured** | needs a consented Persian corpus + human reference; nothing in the repo claims a number |
 | **Persian WER target after baseline** | ⏳ **not measured** | no weights downloaded, no engine run (§5/§13 forbid inventing a baseline) |
 | **DER for diarization, RTF, RAM** | ⏳ **not measured** | no diarization model bundled (`capabilities.diarization: false`) |
-| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | see breakdown table |
+| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | 117 Node tests locally + **45 Rust and 21 Kotlin tests green on CI runners** (run 52380885329) = 183 |
 | Integration: record/process/import, mock + real opt-in, DB migration, retry/resume, conflict, Persian export | ◐ | mock + opt-in paths tested; **DB migration** tested in `db.rs` (cargo, unexecuted here); real import decode needs FFmpeg → BLOCKERS §6 |
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
