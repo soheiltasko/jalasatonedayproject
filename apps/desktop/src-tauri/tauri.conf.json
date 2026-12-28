@@ -42,7 +42,6 @@
     "license": "UNLICENSED",
     "copyright": "© 2026 Meeting Intelligence",
     "category": "Productivity",
-    "language": "fa",
     "shortDescription": "ضبط و صورت‌جلسه امن جلسات",
     "longDescription": "Record meeting audio locally, transcribe with whisper.cpp and produce evidence-backed minutes. No audio leaves the machine unless you enable a cloud provider.",
     "resources": [

@@ -98,6 +98,17 @@
 | Rust (desktop) | `queue.rs` · `pipeline.rs` · `db.rs` · `capture.rs` · `companion.rs` · `stt.rs` · `models.rs` · `audio/{mod,mock}.rs` · `lib.rs` | 44 |
 | Kotlin (android) | `CaptureQueueTest` · `SsrfGuardTest` · `EntitiesContractTest` · `WhisperNativeTest` | 21 |
 
+## Guards added from real CI failures (Phase 6)
+
+| تست | باگ واقعی که گرفت |
+|---|---|
+| `tauri.conf.json only uses fields tauri-build accepts` | run 52374288306: `bundle.language` ناشناخته → شکست build.rs روی ویندوز |
+| `rust model literals match the contract mirrors` | ساخت ModelManifest با `path/size/installed_at` در حالی که قرارداد این فیلدها را ندارد |
+| `compose compiler plugin is applied ...` | run 52374288306: Kotlin 2.0 بدون پلاگین compose کامپایل نمی‌شود |
+| `native build is opt-in and the gradle DSL is real` | run 52372139548: `file = bridge` در DSL |
+| `failing native jobs publish their compiler log through git` | لاگ runner از sandbox قابل‌خواندن نیست |
+| `scripts/ci-log.sh commits a sanitized log...` | بی‌خطر بودن حلقهٔ CI و حذف ANSI |
+
 ## Web — `apps/web` (Phase 6)
 
 | موضوع | انتظار | وضعیت |
@@ -157,7 +168,7 @@
 | Load | اتصال هم‌زمان ۱۰۰ client به `/v1/events` | production | ⏳ |
 
 > جزئیات محدودیت محیط در `docs/BLOCKERS.md` و ADRها (`docs/adr/`) ثبت شده است.
-"> آمار نهایی Phase 6: **۱۰۹ تست پاس، ۰ شکست** (شامل ۱۲ تست خودِ workflow در `test/ci.test.mjs`)
+"> آمار نهایی Phase 6: **۱۱۲ تست پاس، ۰ شکست** (شامل ۱۲ تست خودِ workflow در `test/ci.test.mjs`)
 > (contracts 4 · transcript-engine 3 · export 2 · ai-adapters 14 · api 22 · web 12 ·
 > desktop 20 · android 16) با `npm test`، `npm run build` و `npm run typecheck` (هر دو exit 0)،
 > `npm run check:native`، `npm run models:report` و `npm audit` → **۰ آسیب‌پذیری**.

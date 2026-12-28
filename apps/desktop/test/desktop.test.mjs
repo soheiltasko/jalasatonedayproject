@@ -237,3 +237,85 @@ test('meeting states on disk mirror the contracts state machine', () => {
     assert.ok(tsUnion[1].includes(`'${status}'`), `contracts missing meeting status '${status}'`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Guards added after the first real Windows CI run (run 52374288306). The crate
+// compiled its dependencies and then died in `build.rs` on an unknown tauri.conf
+// field, and `models::ModelManifest` was being constructed with fields that the
+// contract mirror does not have. Both are exactly the kind of error a source
+// contract test can catch without a toolchain.
+// ---------------------------------------------------------------------------
+
+const BUNDLE_FIELDS = [
+  'active', 'targets', 'createUpdaterArtifacts', 'publisher', 'homepage', 'icon', 'resources',
+  'copyright', 'license', 'license-file', 'licenseFile', 'category', 'fileAssociations',
+  'short-description', 'shortDescription', 'long-description', 'longDescription',
+  'use-local-tools-dir', 'useLocalToolsDir', 'external-bin', 'externalBin', 'windows', 'linux',
+  'macOS', 'macos', 'iOS', 'ios', 'android',
+];
+
+test('tauri.conf.json only uses fields tauri-build accepts', () => {
+  const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
+  assert.deepEqual(Object.keys(conf).sort(), ['$schema', 'app', 'build', 'bundle', 'identifier', 'plugins', 'productName', 'version'].sort());
+  const unknown = Object.keys(conf.bundle).filter((k) => !BUNDLE_FIELDS.includes(k));
+  assert.deepEqual(unknown, [], `tauri-build would reject: ${unknown.join(', ')}`);
+  // installer languages live in the platform sub-blocks, not on bundle
+  assert.ok(conf.bundle.windows.wix.language.length >= 1, 'WiX language must be declared');
+  assert.ok(conf.bundle.windows.nsis.languages.length >= 1, 'NSIS languages must be declared');
+  assert.match(conf.app.security.csp, /default-src 'self'/, 'CSP must stay strict');
+  assert.equal(conf.app.security.assetProtocol.enable, false, 'asset protocol must stay off');
+  assert.equal(conf.build.frontendDist, '../dist-ui');
+});
+
+test('rust model literals match the contract mirrors field for field', () => {
+  const models = readRs('models.rs');
+  const fieldsOf = (structName) => {
+    const m = new RegExp(`pub struct ${structName} \\{([\\s\\S]*?)\\n\\}`).exec(models);
+    assert.ok(m, `models.rs must declare ${structName}`);
+    return [...m[1].matchAll(/pub ([a-z0-9_]+):/g)].map((x) => x[1]);
+  };
+  const manifestFields = fieldsOf('ModelManifest');
+  assert.deepEqual(manifestFields, ['id', 'version', 'hash', 'license', 'backend', 'size_bytes', 'languages', 'min_ram_mb', 'capabilities']);
+
+  const literals = [];
+  for (const file of ['lib.rs', 'stt.rs']) {
+    const src = readRs(file);
+    for (const m of src.matchAll(/ModelManifest\s*\{/g)) {
+      // skip `fn x() -> ModelManifest { ... }`: the return-type arrow may wrap onto the
+      // previous line, so normalise the 60 characters before the match instead.
+      const prefix = src.slice(Math.max(0, m.index - 60), m.index).replace(/\s+/g, ' ').trimEnd();
+      if (prefix.endsWith('->')) continue;
+      const end = src.indexOf('\n', m.index);
+      // capture until the brace that closes this literal
+      let depth = 1, i = m.index + m[0].length;
+      while (i < src.length && depth > 0) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') depth -= 1;
+        i += 1;
+      }
+      literals.push([file, src.slice(end, i)]);
+    }
+  }
+  assert.ok(literals.length >= 2, 'expected the command layer and the test helper to build manifests');
+  const topLevelKeys = (body) => {
+    // only fields of the literal itself: capabilities: { ... } is a nested struct
+    const keys = [];
+    let depth = 0;
+    for (const line of body.split('\n')) {
+      const stripped = line.replace(/\/\/.*$/, '');
+      const opens = (stripped.match(/[{(]/g) || []).length;
+      const closes = (stripped.match(/[})]/g) || []).length;
+      if (depth === 0) {
+        const m = /^\s*([a-z_][a-z0-9_]*):/.exec(stripped);
+        if (m) keys.push(m[1]);
+      }
+      depth += opens - closes;
+    }
+    return keys;
+  };
+  for (const [file, body] of literals) {
+    const keys = topLevelKeys(body);
+    assert.deepEqual(keys.sort(), [...manifestFields].sort(), `${file}: ModelManifest literal must use the struct's fields (no invented path/size/installed_at)`);
+    assert.ok(!body.includes('installed_at'), `${file}: ModelManifest has no installed_at (that is a DB column)`);
+  }
+});

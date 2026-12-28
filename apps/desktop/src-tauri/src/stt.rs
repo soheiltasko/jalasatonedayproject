@@ -1,4 +1,4 @@
-use crate::models::ModelManifest;
+use crate::models::{ModelCapabilities, ModelManifest};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -40,7 +40,9 @@ pub fn license_is_auto_downloadable(license: &str) -> bool {
 }
 
 pub fn verify(manifest: &ModelManifest, path: &Path) -> Result<(), SttError> {
-    if !Path::new(&manifest.path).exists() && !path.exists() {
+    // ModelManifest is deliberately path-free: it mirrors packages/contracts, where a
+    // manifest is a portable descriptor. The caller passes the file to verify.
+    if !path.exists() {
         return Err(SttError::NotReady(manifest.id.clone()));
     }
     if !license_is_auto_downloadable(&manifest.license) {
@@ -220,9 +222,15 @@ mod tests {
             version: "v3".into(),
             hash: hash.into(),
             license: license.into(),
-            path: "/tmp/model.bin".into(),
-            size: 10,
-            installed_at: "2026-01-01T00:00:00Z".into(),
+            backend: "whisper.cpp".into(),
+            size_bytes: 10,
+            languages: vec!["fa".into(), "en".into()],
+            min_ram_mb: 1536,
+            capabilities: ModelCapabilities {
+                timestamps: true,
+                diarization: false,
+                streaming: false,
+            },
         }
     }
 

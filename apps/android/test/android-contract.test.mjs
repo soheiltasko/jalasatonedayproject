@@ -199,6 +199,17 @@ test('backup rules keep meeting data on the device', () => {
   }
 });
 
+test('compose compiler plugin is applied because kotlin 2.0 requires it', () => {
+  const app = read('app/build.gradle.kts');
+  const root = read('build.gradle.kts');
+  assert.match(app, /buildFeatures\s*\{[^}]*compose = true/s, 'the UI is Compose');
+  // CI run 52374288306: "Starting in Kotlin 2.0, the Compose Compiler Gradle plugin is
+  // required when compose is enabled" - the plugin must be applied, not implied by AGP.
+  assert.match(app, /id\("org\.jetbrains\.kotlin\.plugin\.compose"\)/, 'compose compiler plugin must be applied');
+  assert.match(root, /classpath\("org\.jetbrains\.kotlin:compose-compiler-plugin-gradle-plugin:2\.0\.20"\)/, 'plugin must be on the buildscript classpath at the Kotlin version');
+  assert.doesNotMatch(app, /kotlinCompilerExtensionVersion\s*=/, 'AGP-managed compose compiler version is obsolete with the Kotlin plugin');
+});
+
 test('native build is opt-in and the gradle DSL is real (CI has no NDK requirement)', () => {
   const gradle = read('app/build.gradle.kts');
   // regression: CI run 52372139548 failed configuration on `file = bridge` inside cmake {}

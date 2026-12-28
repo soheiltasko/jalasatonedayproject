@@ -122,11 +122,19 @@ fn transcribe_local(
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "model".into()),
         version: "unknown".into(),
+        // An empty expected hash means "not recorded": the model manager refuses to
+        // install such a model (docs/MODELS.md); verify() still measures the file.
         hash: String::new(),
         license: "Apache-2.0".into(),
-        path: model.to_string_lossy().to_string(),
-        size: 0,
-        installed_at: String::new(),
+        backend: "whisper.cpp".into(),
+        size_bytes: std::fs::metadata(&model).map(|m| m.len()).unwrap_or(0),
+        languages: vec!["fa".into(), "en".into()],
+        min_ram_mb: 1536,
+        capabilities: models::ModelCapabilities {
+            timestamps: true,
+            diarization: false,
+            streaming: false,
+        },
     };
     if !stt::license_is_auto_downloadable(&manifest.license) {
         return Err("license not accepted".to_string());

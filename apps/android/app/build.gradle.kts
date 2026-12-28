@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
 
@@ -56,9 +57,9 @@ android {
         buildConfig = true
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.15"
-    }
+    // No composeOptions.kotlinCompilerExtensionVersion: the Compose compiler version is now
+    // driven by the Kotlin plugin (org.jetbrains.kotlin.plugin.compose above).
+
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
