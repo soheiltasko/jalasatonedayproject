@@ -51,10 +51,14 @@ class SyncEngine(private val context: Context, baseUrl: String, private val toke
         var sent = 0
         var stopped: String? = null
         for (chunk in pending) {
-            val bytes = runCatching { chunk.file.readBytes() }.getOrElse {
+            val read = runCatching { chunk.file.readBytes() }
+            if (read.isFailure) {
+                // `break` inside an inline lambda is still experimental in Kotlin 2.0, so the
+                // loop exits through an explicit guard instead.
                 stopped = "chunk_file_unreadable:${chunk.seq}"
                 break
             }
+            val bytes = read.getOrThrow()
             val body = JSONObject()
                 .put("start_sample", chunk.startSample)
                 .put("end_sample", chunk.endSample)
@@ -73,10 +77,13 @@ class SyncEngine(private val context: Context, baseUrl: String, private val toke
                 .put(body.toRequestBody(json))
                 .build()
 
-            val response = runCatching { http.newCall(request).execute() }.getOrElse {
-                stopped = "transport:${it.message}"
+            val call = runCatching { http.newCall(request).execute() }
+            if (call.isFailure) {
+                stopped = "transport:${call.exceptionOrNull()?.message}"
                 break
             }
+            val response = call.getOrThrow()
+            var stopAfterResponse = false
             response.use { result ->
                 if (!result.isSuccessful) {
                     val code = errorCode(result.body?.string().orEmpty())
@@ -86,12 +93,14 @@ class SyncEngine(private val context: Context, baseUrl: String, private val toke
                         stopped = "rejected:${result.code}"
                     }
                     db.chunks().markStatus(chunk.trackId, chunk.seq, "failed")
-                    break
+                    stopAfterResponse = true
+                } else {
+                    queue.markFlushed(chunk)
+                    db.chunks().markStatus(chunk.trackId, chunk.seq, "verified")
+                    sent += 1
                 }
-                queue.markFlushed(chunk)
-                db.chunks().markStatus(chunk.trackId, chunk.seq, "verified")
-                sent += 1
             }
+            if (stopAfterResponse) break
         }
         DrainReport(sent = sent, remaining = queue.pending(trackId).size - sent, stopped = stopped)
     }

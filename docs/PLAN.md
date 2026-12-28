@@ -52,7 +52,7 @@
 - [x] ثبت محدودیت‌های محیط sandbox (عدم دسترسی به سخت‌افزار صوتی و toolchain بومی Windows/Android) در `docs/BLOCKERS.md`
 
 ## Phase 6 — نهایی‌سازی و کیفیت (Milestone 6)
-- [x] Build و Typecheck و Test کامل کل Monorepo → **exit 0 / exit 0 / ۱۱۴ تست پاس، ۰ شکست**
+- [x] Build و Typecheck و Test کامل کل Monorepo → **exit 0 / exit 0 / ۱۱۶ تست پاس، ۰ شکست**
 - [x] `README.md` دوزبانه (فارسی/انگلیسی): راهنمای سریع وب/API/دسکتاپ/اندروید، جدول «چه چیزی در جعبه است»، قوانین غیرقابل‌مذاکره، نحوه re-verify
 - [x] `docs/DEPLOYMENT.md`: استقرار وب استاتیک + systemd برای API + جدول کامل env + ساخت نصب‌کننده ویندوز و AAB اندروید + pairing تلفن↔رایانه
 - [x] `docs/BACKUP-RESTORE.md`: مسیر داده هر کلاینت، پشتیبان اتمیک، بازیابی، حذف امن (logical → purge)، آزمون بازیابی
@@ -62,8 +62,8 @@
 - [x] سیاست فضای دیسک دسکتاپ از probe جدا شد (`headroom_decision`) + probe واقعی `GetDiskFreeSpaceExW` (Windows) و تست خط‌مشی
 - [x] `docs/ACCEPTANCE.md`: چک‌لیست §13 و DoD §14 با شاهد قابل‌تکرار + ۱۵ محدودیت واقعی
 - [x] `docs/THREAT-MODEL.md`: جدول وضعیت کنترل‌ها با ارجاع به تست‌ها
-- [x] رفع اولین شکست CI: run #52260872023 با ۰ job بسته شد (`with:` خالی + `": "` در `name:`) → YAML اصلاح، `@tauri-apps/cli@^2.13.1` به devDependencies، اسکریپت `verify` اندروید، و ۱۲ تست `test/ci.test.mjs` (کل: **۱۱۴ تست، ۰ شکست**)
-- [x] چرخهٔ ۲ CI: **Node job روی runner سبز شد**؛ باگ DSL اندروید (`file =` → `path = file()`، بیلد native اختیاری با `MI_ANDROID_NATIVE=1`) و `scripts/ci-report.sh` برای آشکارکردن خطاهای rustc/gradle به‌جای لاگ خواندنی‌نبودنی اضافه شد (۱۳ تست CI + ۱۷ تست اندروید → کل **۱۱۴ تست، ۰ شکست**)
+- [x] رفع اولین شکست CI: run #52260872023 با ۰ job بسته شد (`with:` خالی + `": "` در `name:`) → YAML اصلاح، `@tauri-apps/cli@^2.13.1` به devDependencies، اسکریپت `verify` اندروید، و ۱۲ تست `test/ci.test.mjs` (کل: **۱۱۶ تست، ۰ شکست**)
+- [x] چرخهٔ ۲ CI: **Node job روی runner سبز شد**؛ باگ DSL اندروید (`file =` → `path = file()`، بیلد native اختیاری با `MI_ANDROID_NATIVE=1`) و `scripts/ci-report.sh` برای آشکارکردن خطاهای rustc/gradle به‌جای لاگ خواندنی‌نبودنی اضافه شد (۱۳ تست CI + ۱۷ تست اندروید → کل **۱۱۶ تست، ۰ شکست**)
 - [x] `.github/workflows/ci.yml`: سه job (Node build/typecheck/test + `openapi` snapshot diff + `npm audit` / Windows `cargo test` / Android gradle unit+assemble) — **هنوز روی runner اجرا نشده**
 - [x] `docs/USER-GUIDE.md` دوزبانه (۵ مسیر طلایی §11: شروع، بازبینی، export، sync، restore + عیب‌یابی)
 - [x] `docs/BENCHMARKS.md`: پروتکل اندازه‌گیری WER/CER/DER/RTF/RAM/stress-180min + جدول نتایج (همه `unmeasured` — عدد ساختیم)

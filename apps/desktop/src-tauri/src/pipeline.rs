@@ -1,10 +1,11 @@
+//! PCM pipeline: chunk assembly, WAV master writing, the 16 kHz mono STT
+//! derivative and coverage accounting. Pure logic — unit-testable on any
+//! platform, no microphone needed (this is what `npm test` can actually run).
+
 use crate::audio::CapturedPacket;
 use crate::models::{AudioChunk, CaptureSettings, ChunkStatus, CoverageSpan, CoverageStatus};
 use std::io::Write;
 
-//! PCM pipeline: chunk assembly, WAV master writing, the 16 kHz mono STT
-//! derivative and coverage accounting. Pure logic — unit-testable on any
-//! platform, no microphone needed (this is what `npm test` can actually run).
 
 pub const CHUNK_SILENCE_PEAK: f32 = 0.001_5;
 

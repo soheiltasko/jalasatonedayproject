@@ -1,3 +1,8 @@
+//! Library entry point shared by the desktop binary and (later) mobile shells.
+//! Every command returns a `Result<T, String>`: Tauri surfaces the string as a
+//! rejected promise, and the UI must show it instead of assuming success — this is
+//! the "capture failure is loud, not silent" rule from Section 6.4 of the plan.
+
 mod audio;
 mod capture;
 mod companion;
@@ -13,10 +18,6 @@ use models::{
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-//! Library entry point shared by the desktop binary and (later) mobile shells.
-//! Every command returns a `Result<T, String>`: Tauri surfaces the string as a
-//! rejected promise, and the UI must show it instead of assuming success — this is
-//! the "capture failure is loud, not silent" rule from Section 6.4 of the plan.
 
 #[tauri::command]
 fn probe_capabilities(state: tauri::State<'_, capture::AppState>) -> Result<PlatformCapabilities, String> {
@@ -73,7 +74,9 @@ fn set_capture_settings(
     if settings.sample_rate == 0 || settings.channels == 0 {
         return Err("sample_rate and channels must be positive".to_string());
     }
-    *state.settings.lock().map_err(|e| e.to_string())? = settings;
+    // E0382: `settings` cannot be both stored in the mutex and returned by value.
+    let stored = settings.clone();
+    *state.settings.lock().map_err(|e| e.to_string())? = stored;
     Ok(settings)
 }
 

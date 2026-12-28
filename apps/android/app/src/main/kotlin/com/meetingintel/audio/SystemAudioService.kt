@@ -125,7 +125,7 @@ class SystemAudioService : Service() {
             return
         }
         isCapturing = true
-        Thread(name = "mi-system-audio") {
+        val worker = Thread {
             var carry = 0
             while (isCapturing) {
                 val read = runCatching { capture.read(readBuffer, carry, readBuffer.size - carry) }.getOrDefault(-1)
@@ -147,7 +147,10 @@ class SystemAudioService : Service() {
             runCatching { capture.stop() }
             runCatching { capture.release() }
             projection.stop()
-        }.start()
+        }
+        // Kotlin has no `Thread(name = ...) { }` overload; name the thread after building it.
+        worker.name = "mi-system-audio"
+        worker.start()
     }
 
     private var config: android.media.AudioPlaybackCaptureConfiguration? = null

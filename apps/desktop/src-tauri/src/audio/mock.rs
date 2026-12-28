@@ -1,13 +1,13 @@
-use super::{default_health, BackendInfo, CaptureBackend, CaptureKind, CapturedPacket};
-use crate::models::{CaptureHealth, DeviceInfo};
-
 //! Deterministic capture backend used on non-Windows dev machines, in CI and in
 //! `cargo test`. It emits 16 kHz mono float frames: a quiet tone with periodic
 //! silent blocks so the pipeline, queue and coverage ledger can be exercised
 //! end-to-end without a microphone.
 //!
-/// Anything produced by this backend is tagged `mock_capture` so no UI can
-/// present it as real audio (Section 16 of the master plan).
+//! Anything produced by this backend is tagged `mock_capture` so no UI can
+//! present it as real audio (Section 16 of the master plan).
+
+use super::{default_health, BackendInfo, CaptureBackend, CaptureKind, CapturedPacket};
+use crate::models::{CaptureHealth, DeviceInfo};
 
 pub const MOCK_TAG: &str = "mock_capture";
 

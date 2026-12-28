@@ -12,7 +12,7 @@
 
 | metric | value | how |
 |---|---|---|
-| Node test suite runtime | ~2.5 s wall clock, 114 tests | `time npm test` |
+| Node test suite runtime | ~2.5 s wall clock, 116 tests | `time npm test` |
 | Web production bundle | 192.44 kB JS (60.13 kB gzip) | `npm run build` output |
 | Rust sources | 4,239 lines / 44 `#[test]` | `check-native-sources` + grep |
 | Kotlin sources | 2,084 lines / 21 `@Test` | `apps/android` verify script |

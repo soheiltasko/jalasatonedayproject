@@ -1,7 +1,3 @@
-use crate::models::AudioChunk;
-use serde_json::{json, Value};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
 //! Loopback client for `services/api` (the optional companion).
 //!
 //! Rules from Section 4/13 of the master plan that this module enforces:
@@ -12,6 +8,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 //!   socket cannot duplicate audio;
 //! * transient failures back off exponentially with jitter, and the caller stops the batch
 //!   on the first error so queue ordering survives — capture keeps running regardless.
+
+use crate::models::AudioChunk;
+use serde_json::{json, Value};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 
 #[derive(Debug, thiserror::Error)]
 pub enum CompanionError {
@@ -113,7 +114,7 @@ impl CompanionClient {
         let agent = self.agent();
         let mut attempt = 0u32;
         loop {
-            let mut request = match method {
+            let request = match method {
                 "GET" => agent.get(&url),
                 "POST" => agent.post(&url),
                 "PUT" => agent.put(&url),
@@ -222,7 +223,7 @@ impl CompanionClient {
         idempotency_key: &str,
     ) -> Result<Value, CompanionError> {
         let url = format!("{}{}", self.root(), path);
-        let mut request = match method {
+        let request = match method {
             "POST" => self.agent().post(&url),
             "PUT" => self.agent().put(&url),
             "PATCH" => self.agent().patch(&url),

@@ -1,3 +1,8 @@
+//! Capture orchestration: backend -> assembler -> master WAV + durable queue ->
+//! SQLite -> companion flush. Every decision that does not need Windows lives here,
+//! so the whole path is covered by `cargo test` on Linux/macOS with the mock
+//! backend (docs/BLOCKERS.md).
+
 use crate::audio::{CaptureBackend, CaptureKind, CapturedPacket};
 use crate::companion::CompanionClient;
 use crate::db;
@@ -12,10 +17,6 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-//! Capture orchestration: backend -> assembler -> master WAV + durable queue ->
-//! SQLite -> companion flush. Every decision that does not need Windows lives here,
-//! so the whole path is covered by `cargo test` on Linux/macOS with the mock
-//! backend (docs/BLOCKERS.md).
 
 pub const FREE_DISK_FLOOR: u64 = 256 * 1024 * 1024;
 
@@ -150,7 +151,7 @@ pub fn persist_chunk(state: &AppState, chunk: &AssembledChunk) -> Result<Pending
         let assembler = guard
             .as_ref()
             .ok_or_else(|| "assembler is not running".to_string())?;
-        (assembler.track_id().to_string(), *state.settings.lock().map_err(|e| e.to_string())?)
+        (assembler.track_id().to_string(), state.settings.lock().map_err(|e| e.to_string())?.clone())
     };
 
     let mut queue_guard = state.queue.lock().map_err(|e| e.to_string())?;
@@ -323,7 +324,7 @@ pub fn start_capture(
     if state.session.lock().map_err(|e| e.to_string())?.is_some() {
         return Err("a capture session is already running".to_string());
     }
-    let settings = *state.settings.lock().map_err(|e| e.to_string())?;
+    let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
     let mut backend = crate::audio::create(kind, device_id)?;
     backend.start(kind, device_id)?;
 
@@ -412,7 +413,7 @@ pub fn stop_capture(state: &AppState) -> Result<Meeting, String> {
         let mut guard = state.assembler.lock().map_err(|e| e.to_string())?;
         guard.as_mut().and_then(|assembler| assembler.flush())
     };
-    let settings = *state.settings.lock().map_err(|e| e.to_string())?;
+    let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
     if let Some(chunk) = tail {
         persist_chunk(state, &chunk)?;
     }
@@ -507,7 +508,7 @@ pub fn flush_queue(state: &AppState) -> Result<usize, String> {
         };
         let manifest = crate::pipeline::ChunkAssembler::new(
             &session.track_id,
-            *state.settings.lock().map_err(|e| e.to_string())?,
+            state.settings.lock().map_err(|e| e.to_string())?.clone(),
             4,
         )
         .manifest(
@@ -546,7 +547,7 @@ pub fn flush_queue(state: &AppState) -> Result<usize, String> {
 pub fn recover_queue(state: &AppState, track_id: &str) -> Result<usize, String> {
     let mut guard = state.queue.lock().map_err(|e| e.to_string())?;
     if guard.is_none() {
-        let settings = *state.settings.lock().map_err(|e| e.to_string())?;
+        let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
         *guard = Some(
             CaptureQueue::open(state.root.join("queue").join(track_id), settings.max_pending_bytes)
                 .map_err(|e| e.to_string())?,

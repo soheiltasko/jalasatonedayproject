@@ -57,7 +57,7 @@ class CaptureQueue(
     /** Persist one chunk and return its manifest. */
     fun enqueue(trackId: String, startSample: Long, endSample: Long, payload: ByteArray, codec: String = "pcm"): Pending {
         val dir = File(File(root, "tracks"), trackId).apply { mkdirs() }
-        val pendingBytes = dir.listFiles()?.sumOf { it.length } ?: 0L
+        val pendingBytes = dir.listFiles()?.sumOf { it.length() } ?: 0L
         if (pendingBytes + payload.size > maxPendingBytes) throw QueueFullException(pendingBytes, maxPendingBytes)
         if (dir.usableSpace in 1 until minFreeBytes) throw LowDiskException(dir.usableSpace, minFreeBytes)
 

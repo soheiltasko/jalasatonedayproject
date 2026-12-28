@@ -62,9 +62,12 @@ impl CaptureQueue {
         let root = root.as_ref().to_path_buf();
         fs::create_dir_all(&root)?;
         fs::create_dir_all(root.join("tracks"))?;
+        // `journal` must be computed before `root` is moved into the struct: a struct
+        // expression evaluates its fields top-to-bottom (E0382 in the first Windows build).
+        let journal = root.join("journal.ndjson");
         Ok(Self {
             root,
-            journal: root.join("journal.ndjson"),
+            journal,
             max_pending_bytes,
             min_free_bytes: 256 * 1024 * 1024,
         })

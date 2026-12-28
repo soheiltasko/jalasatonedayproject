@@ -1,7 +1,3 @@
-use crate::models::{ModelCapabilities, ModelManifest};
-use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-
 //! Local STT (Section 12.3 "local-first default").
 //!
 //! * Model selection is by measured WER, recorded in a signed-ish manifest with
@@ -12,6 +8,11 @@ use std::path::{Path, PathBuf};
 //!   default build never needs llama.cpp / whisper.cpp / a CUDA toolchain.
 //! * Every segment carries timings, and `confidence < 0.7` is flagged
 //!   `low_confidence` for review instead of being silently rewritten.
+
+use crate::models::{ModelCapabilities, ModelManifest};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
 
 pub const CONFIDENCE_REVIEW_THRESHOLD: f64 = 0.7;
 

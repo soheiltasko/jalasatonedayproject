@@ -1,6 +1,3 @@
-use rusqlite::{params, Connection, OptionalExtension};
-use std::path::Path;
-
 //! Local SQLite store (Section 8 of the master plan).
 //!
 //! * UTC storage, integer ms/sample indexes, UUID text PKs, foreign keys ON.
@@ -9,6 +6,10 @@ use std::path::Path;
 //!   transcript is never rewritten by normalization (Section 6.10).
 //! * Logical delete + refcounted file GC: a chunk row is the only owner of its
 //!   file, so a crash between rename and insert never orphans audio.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use std::path::Path;
+
 
 pub const LATEST_MIGRATION: i64 = 3;
 

@@ -1,6 +1,3 @@
-use super::{default_health, BackendInfo, CaptureBackend, CaptureKind, CapturedPacket};
-use crate::models::{CaptureHealth, DeviceInfo};
-
 //! Windows WASAPI capture backend — reference implementation for Section 6 of
 //! `AI-Meeting-Master-Plan.md`.
 //!
@@ -28,6 +25,9 @@ use crate::models::{CaptureHealth, DeviceInfo};
 //! ```
 //!
 //! Expected reconciliation points are marked with `// WINDOWS-CHECK:`.
+
+use super::{default_health, BackendInfo, CaptureBackend, CaptureKind, CapturedPacket};
+use crate::models::{CaptureHealth, DeviceInfo};
 
 use std::time::Instant;
 
