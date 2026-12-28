@@ -1,0 +1,25 @@
+{
+  "name": "@meeting-intel/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js",
+    "dev": "node --watch dist/server.js",
+    "openapi": "node dist/write-openapi.js",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@meeting-intel/ai-adapters": "0.1.0",
+    "@meeting-intel/contracts": "0.1.0",
+    "@meeting-intel/export": "0.1.0",
+    "@meeting-intel/transcript-engine": "0.1.0",
+    "fastify": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2"
+  }
+}

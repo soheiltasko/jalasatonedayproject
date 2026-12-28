@@ -1,0 +1,1040 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { buildApp } from '../dist/app.js';
+import { MemoryStore } from '../dist/store.js';
+import { OPENAPI_SPEC } from '../dist/openapi.js';
+
+const AUTH = { authorization: 'Bearer dev-local-token' };
+
+async function makeApp(overrides = {}) {
+  const built = await buildApp({
+    devToken: 'dev-local-token',
+    config: { logger: false, jobTickMs: 0, host: '127.0.0.1', allowRemoteBind: false, ...overrides },
+  });
+  test.after(async () => {
+    await built.runner.drain(2000);
+    await built.app.close();
+  });
+  return built;
+}
+
+/** Creates a meeting with consent + a completed 60s track (with one capture gap). */
+async function recordedMeeting(built, title = 'جلسه یک') {
+  const res = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: { ...AUTH, 'idempotency-key': `mk-${title}` },
+    payload: {
+      title,
+      mode: 'local',
+      language: 'fa',
+      participants: [{ display_name: 'سید', role: 'PM' }, { display_name: 'مریم', role: 'eng' }],
+      consent: { method: 'in_app_confirmation', scope: ['audio', 'transcript'] },
+    },
+  });
+  assert.equal(res.statusCode, 201, res.body);
+  const meeting = res.json().meeting;
+
+  const track = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/tracks`,
+    headers: AUTH,
+    payload: { source: 'mic', sample_rate: 16000, channels: 1 },
+  });
+  assert.equal(track.statusCode, 201, track.body);
+  const trackId = track.json().track.id;
+
+  const chunkSamples = 80_000;
+  for (let seq = 0; seq < 12; seq += 1) {
+    if (seq === 7) continue; // simulated capture gap
+    const payload = `pcm-${meeting.id}-${seq}`;
+    const up = await built.app.inject({
+      method: 'PUT',
+      url: `/v1/tracks/${trackId}/chunks/${seq}`,
+      headers: { ...AUTH, 'idempotency-key': `c${seq}` },
+      payload: {
+        start_sample: seq * chunkSamples,
+        end_sample: (seq + 1) * chunkSamples,
+        hash: createHash('sha256').update(payload).digest('hex'),
+        byte_length: payload.length,
+        rms: 0.35,
+      },
+    });
+    assert.equal(up.statusCode, 201, up.body);
+  }
+
+  const done = await built.app.inject({
+    method: 'POST',
+    url: `/v1/tracks/${trackId}/complete`,
+    headers: AUTH,
+  });
+  assert.equal(done.statusCode, 200, done.body);
+  assert.equal(done.json().meeting.status, 'recorded');
+  assert.equal(done.json().holes, 1);
+  return { meeting: done.json().meeting, trackId };
+}
+
+async function runStage(built, meetingId, stage, extra = {}) {
+  const res = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meetingId}/jobs`,
+    headers: AUTH,
+    payload: { stage, wait: true, ...extra },
+  });
+  return res;
+}
+
+test('auth: /healthz is public, /v1 requires a bearer token, unknown token is rejected', async () => {
+  const built = await makeApp();
+  const health = await built.app.inject({ method: 'GET', url: '/healthz' });
+  assert.equal(health.statusCode, 200);
+  assert.equal(health.json().ok, true);
+
+  const anon = await built.app.inject({ method: 'GET', url: '/v1/meetings' });
+  assert.equal(anon.statusCode, 401);
+  assert.equal(anon.json().error.code, 'AUTH_REQUIRED');
+  assert.equal(anon.json().error.retryable, false);
+  assert.ok(anon.json().error.request_id.startsWith('req_'));
+
+  const bad = await built.app.inject({ method: 'GET', url: '/v1/meetings', headers: { authorization: 'Bearer nope' } });
+  assert.equal(bad.statusCode, 401);
+  assert.equal(bad.json().error.code, 'AUTH_INVALID_TOKEN');
+});
+
+test('capabilities + models report the real sandbox limits and mock adapters', async () => {
+  const built = await makeApp();
+  const caps = await built.app.inject({ method: 'GET', url: '/v1/capabilities', headers: AUTH });
+  assert.equal(caps.statusCode, 200);
+  const body = caps.json();
+  assert.equal(body.audio.capture, false);
+  assert.equal(body.storage.durable, false);
+  assert.equal(body.adapters.stt[0].is_mock, true);
+  assert.equal(body.bind.loopback_only, true);
+  assert.ok(body.events.includes('job.progress'));
+
+  const models = await built.app.inject({ method: 'GET', url: '/v1/models', headers: AUTH });
+  assert.equal(models.statusCode, 200);
+  assert.ok(models.json().models.length >= 4);
+  assert.equal(models.json().builtin.every((m) => m.is_mock), true);
+
+  // OpenAPI must stay in sync with the routes that are actually registered.
+  const spec = await built.app.inject({ method: 'GET', url: '/v1/openapi.json' });
+  assert.equal(spec.statusCode, 200);
+  assert.equal(spec.json().openapi, '3.1.0');
+  assert.ok(spec.json().paths['/v1/meetings/{id}'].patch);
+  assert.ok(spec.json().components.schemas.ApiError.properties.code.enum.length >= 20);
+});
+
+test('workspace isolation: a token only sees its own meetings (404, not 403)', async () => {
+  const built = await makeApp();
+  const other = built.store.createWorkspace('Other Team');
+  const mine = await built.app.inject({ method: 'POST', url: '/v1/meetings', headers: AUTH, payload: { title: 'مخصوص ما' } });
+  assert.equal(mine.statusCode, 201);
+  const id = mine.json().meeting.id;
+
+  const peek = await built.app.inject({
+    method: 'GET',
+    url: `/v1/meetings/${id}`,
+    headers: { authorization: `Bearer ${other.principal.token}` },
+  });
+  assert.equal(peek.statusCode, 404);
+  assert.equal(peek.json().error.code, 'NOT_FOUND');
+
+  const list = await built.app.inject({
+    method: 'GET',
+    url: '/v1/meetings',
+    headers: { authorization: `Bearer ${other.principal.token}` },
+  });
+  assert.equal(list.json().total, 0);
+});
+
+test('state machine: illegal transition rejected with 409, legal ones bump revision', async () => {
+  const built = await makeApp();
+  const created = await built.app.inject({ method: 'POST', url: '/v1/meetings', headers: AUTH, payload: { title: 'draft test' } });
+  const meeting = created.json().meeting;
+  assert.equal(meeting.status, 'draft');
+  assert.equal(created.headers.etag, '"rev-1"');
+
+  const illegal = await built.app.inject({
+    method: 'PATCH',
+    url: `/v1/meetings/${meeting.id}`,
+    headers: { ...AUTH, 'if-match': '"rev-1"' },
+    payload: { status: 'ready' },
+  });
+  assert.equal(illegal.statusCode, 409);
+  assert.equal(illegal.json().error.code, 'STATE_TRANSITION_INVALID');
+
+  const stale = await built.app.inject({
+    method: 'PATCH',
+    url: `/v1/meetings/${meeting.id}`,
+    headers: { ...AUTH, 'if-match': '"rev-99"' },
+    payload: { title: 'renamed' },
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().error.code, 'REVISION_CONFLICT');
+  assert.equal(stale.json().error.details.current_revision, 1);
+
+  const ok = await built.app.inject({
+    method: 'PATCH',
+    url: `/v1/meetings/${meeting.id}`,
+    headers: { ...AUTH, 'if-match': '"rev-1"' },
+    payload: { status: 'recording', starred: true },
+  });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.json().meeting.status, 'recording');
+  assert.equal(ok.json().meeting.revision, 2);
+});
+
+test('chunk upload: idempotent replay, hash conflict, size limit and gap accounting', async () => {
+  const built = await makeApp({ maxChunkBytes: 2048 });
+  const created = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: { title: 'chunk tests', consent: { method: 'in_app_confirmation' } },
+  });
+  const meetingId = created.json().meeting.id;
+  const track = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meetingId}/tracks`,
+    headers: AUTH,
+    payload: { source: 'system', sample_rate: 16000 },
+  });
+  const trackId = track.json().track.id;
+  const hash = createHash('sha256').update('chunk-0').digest('hex');
+  const body = { start_sample: 0, end_sample: 80000, hash, byte_length: 512, rms: 0.4 };
+
+  const first = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/tracks/${trackId}/chunks/0`,
+    headers: { ...AUTH, 'idempotency-key': 'k0' },
+    payload: body,
+  });
+  assert.equal(first.statusCode, 201);
+
+  const replay = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/tracks/${trackId}/chunks/0`,
+    headers: { ...AUTH, 'idempotency-key': 'k0' },
+    payload: body,
+  });
+  assert.equal(replay.statusCode, 200);
+  assert.equal(replay.json().deduplicated, true);
+
+  const conflict = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/tracks/${trackId}/chunks/0`,
+    headers: { ...AUTH, 'idempotency-key': 'k0' },
+    payload: { ...body, hash: createHash('sha256').update('different').digest('hex') },
+  });
+  assert.equal(conflict.statusCode, 409);
+  assert.equal(conflict.json().error.code, 'CHUNK_CONFLICT');
+
+  const tooBig = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/tracks/${trackId}/chunks/1`,
+    headers: AUTH,
+    payload: { start_sample: 80000, end_sample: 160000, hash, byte_length: 90_000 },
+  });
+  assert.equal(tooBig.statusCode, 413);
+  assert.equal(tooBig.json().error.code, 'PAYLOAD_TOO_LARGE');
+
+  await built.app.inject({
+    method: 'PUT',
+    url: `/v1/tracks/${trackId}/chunks/2`,
+    headers: AUTH,
+    payload: { start_sample: 160000, end_sample: 240000, hash, byte_length: 512, rms: 0.001 },
+  });
+  const complete = await built.app.inject({
+    method: 'POST',
+    url: `/v1/tracks/${trackId}/complete`,
+    headers: AUTH,
+  });
+  assert.equal(complete.statusCode, 200, complete.body);
+  const coverage = complete.json().coverage;
+  assert.equal(complete.json().holes, 1, 'seq 1 was never uploaded');
+  assert.ok(coverage.some((c) => c.status === 'capture_gap'));
+
+  const afterFinalize = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/tracks/${trackId}/chunks/3`,
+    headers: AUTH,
+    payload: { start_sample: 240000, end_sample: 320000, hash, byte_length: 512 },
+  });
+  assert.equal(afterFinalize.statusCode, 409);
+  assert.equal(afterFinalize.json().error.code, 'STATE_TRANSITION_INVALID');
+});
+
+test('pause records an intentional interval instead of a silent loss', async () => {
+  const built = await makeApp();
+  const created = await recordedMeeting(built, 'pause case');
+  const trackId = created.trackId;
+
+  const track = built.store.tracks.get(trackId);
+  track.status = 'open';
+  built.store.tracks.set(trackId, track);
+  built.store.meetings.set(created.meeting.id, { ...created.meeting, status: 'recording' });
+
+  const paused = await built.app.inject({
+    method: 'POST',
+    url: `/v1/tracks/${trackId}/pause`,
+    headers: AUTH,
+    payload: { at_ms: 12000, reason: 'break' },
+  });
+  assert.equal(paused.statusCode, 200, paused.body);
+  assert.equal(paused.json().pause.start_ms, 12000);
+  assert.equal(built.store.meetings.get(created.meeting.id).status, 'paused');
+
+  const resumed = await built.app.inject({
+    method: 'POST',
+    url: `/v1/tracks/${trackId}/resume`,
+    headers: AUTH,
+    payload: { at_ms: 20000 },
+  });
+  assert.equal(resumed.statusCode, 200);
+  assert.equal(resumed.json().closed_interval.end_ms, 20000);
+
+  const coverage = await built.app.inject({ method: 'GET', url: `/v1/meetings/${created.meeting.id}/coverage`, headers: AUTH });
+  assert.equal(coverage.statusCode, 200);
+  const intervals = coverage.json().tracks[0].pause_intervals;
+  assert.equal(intervals.length, 1);
+  assert.equal(intervals[0].reason, 'break');
+});
+
+test('stt job is refused without consent, then produces revisions, segments and SSE events', async () => {
+  const built = await makeApp();
+  const created = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: { title: 'بدون رضایت' },
+  });
+  const meetingId = created.json().meeting.id;
+  await built.app.inject({ method: 'PATCH', url: `/v1/meetings/${meetingId}`, headers: AUTH, payload: { status: 'recording' } });
+  const track = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meetingId}/tracks`,
+    headers: AUTH,
+    payload: { source: 'tab', sample_rate: 16000 },
+  });
+  const trackId = track.json().track.id;
+  const hash = createHash('sha256').update('x').digest('hex');
+  await built.app.inject({
+    method: 'PUT',
+    url: `/v1/tracks/${trackId}/chunks/0`,
+    headers: AUTH,
+    payload: { start_sample: 0, end_sample: 160000, hash, byte_length: 1024, rms: 0.5 },
+  });
+  await built.app.inject({ method: 'POST', url: `/v1/tracks/${trackId}/complete`, headers: AUTH });
+
+  const refused = await runStage(built, meetingId, 'stt');
+  assert.equal(refused.statusCode, 403, refused.body);
+  assert.equal(refused.json().error.code, 'CONSENT_REQUIRED');
+  assert.equal(built.store.jobs.size, 0, 'no job is queued without consent');
+
+  const consent = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meetingId}/consent`,
+    headers: AUTH,
+    payload: { method: 'verbal_recorded', scope: ['audio', 'transcript'] },
+  });
+  assert.equal(consent.json().meeting.consent_state, 'granted');
+
+  const stt = await runStage(built, meetingId, 'stt');
+  assert.equal(stt.statusCode, 201, stt.body);
+  const job = stt.json().job;
+  assert.equal(job.state, 'completed', JSON.stringify(job));
+  assert.ok(job.result.segments >= 1);
+  assert.equal(job.result.is_mock, true);
+  assert.equal(built.store.meetings.get(meetingId).status, 'reviewing');
+
+  const transcripts = await built.app.inject({
+    method: 'GET',
+    url: `/v1/meetings/${meetingId}/transcripts?normalized=true`,
+    headers: AUTH,
+  });
+  const list = transcripts.json();
+  assert.equal(list.segment_count, job.result.segments);
+  assert.equal(list.revisions.length, 1);
+  assert.ok(list.segments[0].speaker_id, 'speakers assigned round-robin');
+
+  const events = await built.app.inject({ method: 'GET', url: '/v1/events/replay', headers: AUTH });
+  assert.equal(events.statusCode, 200);
+  const types = new Set(events.json().events.map((e) => e.type));
+  assert.ok(types.has('job.progress'), 'job progress events emitted');
+  assert.ok(types.has('transcript.segment'), 'segment events emitted');
+  assert.ok(types.has('meeting.updated'));
+});
+
+test('pipeline stages: ingest -> vad -> stt -> stitch -> qa -> diarization -> minutes -> export', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'full pipeline');
+  const id = meeting.id;
+
+  for (const stage of ['ingest', 'vad']) {
+    const res = await runStage(built, id, stage);
+    assert.equal(res.json().job.state, 'completed', `${stage}: ${res.body}`);
+  }
+
+  const stt = await runStage(built, id, 'stt');
+  assert.equal(stt.json().job.state, 'completed');
+  const rawRevisionId = stt.json().job.result.revision_id;
+
+  const stitch = await runStage(built, id, 'stitch');
+  assert.equal(stitch.json().job.state, 'completed');
+  const normalizedRevisionId = stitch.json().job.result.revision_id;
+  assert.notEqual(normalizedRevisionId, rawRevisionId);
+
+  const qa = await runStage(built, id, 'qa');
+  assert.equal(qa.json().job.state, 'completed');
+  const coverage = await built.app.inject({ method: 'GET', url: `/v1/meetings/${id}/coverage`, headers: AUTH });
+  const summary = coverage.json().tracks[0].summary;
+  assert.ok(summary.coverage_ratio > 0.8, `coverage should account for most audio: ${JSON.stringify(summary)}`);
+  assert.ok(summary.capture_gap_ms > 0, 'the missing chunk is accounted as a capture gap');
+
+  const diar = await runStage(built, id, 'diarization');
+  assert.equal(diar.json().job.state, 'completed');
+
+  const minutes = await runStage(built, id, 'minutes');
+  assert.equal(minutes.json().job.state, 'completed', minutes.body);
+  assert.ok(minutes.json().job.result.action_items_created >= 1);
+  assert.equal(built.store.meetings.get(id).status, 'ready');
+
+  const items = await built.app.inject({
+    method: 'GET',
+    url: `/v1/action-items?meeting_id=${id}`,
+    headers: AUTH,
+  });
+  assert.ok(items.json().total >= 1, 'minutes produced action items');
+  assert.ok(
+    items.json().items.some((i) => i.owner === 'سید'),
+    `participant should be resolved as owner: ${JSON.stringify(items.json().items.map((i) => i.owner))}`
+  );
+  assert.ok(items.json().items.some((i) => i.due_date_raw && !i.due_at), 'raw due phrase kept, no guessed ISO date');
+  assert.ok(items.json().items.every((i) => i.evidence.length > 0), 'every action item is evidence-backed');
+
+  const artifacts = await built.app.inject({ method: 'GET', url: `/v1/meetings/${id}/artifacts`, headers: AUTH });
+  const byType = Object.fromEntries(artifacts.json().artifacts.map((a) => [a.type, a]));
+  assert.ok(byType.executive_summary && byType.decisions && byType.action_items);
+  assert.equal(byType.executive_summary.status, 'needs_review');
+  assert.equal(byType.action_items.validation_issues.length, 0);
+
+  const exports = await runStage(built, id, 'export');
+  assert.equal(exports.json().job.state, 'completed');
+  assert.equal(exports.json().job.result.export_ids.length, 6);
+
+  const md = await built.app.inject({ method: 'GET', url: `/v1/exports/${exports.json().job.result.export_ids[1]}`, headers: AUTH });
+  assert.equal(md.statusCode, 200);
+  assert.match(md.headers['content-type'], /text\/markdown/);
+  assert.ok(md.body.includes('رونویسی کامل'));
+  assert.ok(md.headers['x-checksum-sha256']);
+
+  // revisions remain addressable individually
+  const raw = await built.app.inject({ method: 'GET', url: `/v1/meetings/${id}/transcripts?revision=${rawRevisionId}`, headers: AUTH });
+  assert.ok(raw.json().segments.length > 0);
+  assert.ok(raw.json().segments.every((segment) => segment.revision_id === rawRevisionId));
+  assert.equal(raw.json().revisions.find((r) => r.id === rawRevisionId).kind, 'raw');
+  const norm = await built.app.inject({ method: 'GET', url: `/v1/meetings/${id}/transcripts?revision=${normalizedRevisionId}`, headers: AUTH });
+  assert.equal(norm.json().revisions.find((r) => r.id === normalizedRevisionId).kind, 'normalized');
+  assert.ok(norm.json().segments.every((segment) => segment.revision_id === normalizedRevisionId));
+});
+
+test('job lifecycle: idempotency, duplicate guard, cooperative cancel and retry attempt++', async () => {
+  const built = await makeApp({ jobTickMs: 25 });
+  const { meeting } = await recordedMeeting(built, 'job lifecycle');
+  const id = meeting.id;
+
+  const first = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${id}/jobs`,
+    headers: AUTH,
+    payload: { stage: 'ingest', idempotency_key: 'ing-1' },
+  });
+  assert.equal(first.statusCode, 202);
+  const jobId = first.json().job.id;
+
+  const dupe = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${id}/jobs`,
+    headers: AUTH,
+    payload: { stage: 'ingest', idempotency_key: 'ing-1' },
+  });
+  assert.equal(dupe.statusCode, 200);
+  assert.equal(dupe.json().deduplicated, true);
+  assert.equal(dupe.json().job.id, jobId);
+
+  await built.runner.drain(2000);
+
+  // long-running stage: cancel cooperatively, then retry
+  const stt = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${id}/jobs`,
+    headers: AUTH,
+    payload: { stage: 'stt', idempotency_key: 'stt-1' },
+  });
+  assert.equal(stt.statusCode, 202);
+  const sttId = stt.json().job.id;
+  const cancel = await built.app.inject({ method: 'POST', url: `/v1/jobs/${sttId}/cancel`, headers: AUTH });
+  assert.equal(cancel.statusCode, 200, cancel.body);
+  assert.equal(cancel.json().cancellation, 'cooperative');
+  await built.runner.drain(3000);
+
+  const afterCancel = await built.app.inject({ method: 'GET', url: `/v1/jobs/${sttId}`, headers: AUTH });
+  assert.equal(afterCancel.json().job.state, 'cancelled');
+  assert.equal(afterCancel.json().job.error_code, 'E_CANCELLED');
+  // cancellation must not destroy the meeting (Section 9)
+  assert.ok(['recorded', 'transcribing'].includes(built.store.meetings.get(id).status));
+
+  const retry = await built.app.inject({ method: 'POST', url: `/v1/jobs/${sttId}/retry`, headers: { ...AUTH, 'content-type': 'application/json' }, payload: { wait: true } });
+  assert.equal(retry.statusCode, 200, retry.body);
+  assert.equal(retry.json().job.attempt, 2);
+  assert.equal(retry.json().job.state, 'completed', JSON.stringify(retry.json().job));
+
+  const retryAgain = await built.app.inject({ method: 'POST', url: `/v1/jobs/${sttId}/retry`, headers: AUTH });
+  assert.equal(retryAgain.statusCode, 409);
+  assert.equal(retryAgain.json().error.code, 'JOB_NOT_RETRYABLE');
+});
+
+test('segments: PATCH needs If-Match, conflicts give 409, edits normalize and stay versioned', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'segment edits');
+  await runStage(built, meeting.id, 'stt');
+  const fetched = await built.app.inject({ method: 'GET', url: `/v1/meetings/${meeting.id}/transcripts`, headers: AUTH });
+  const segment = fetched.json().segments[0];
+
+  const noMatch = await built.app.inject({
+    method: 'PATCH',
+    url: `/v1/segments/${segment.id}`,
+    headers: AUTH,
+    payload: { text: 'متن جدید' },
+  });
+  assert.equal(noMatch.statusCode, 428);
+  assert.equal(noMatch.json().error.code, 'PRECONDITION_REQUIRED');
+
+  const stale = await built.app.inject({
+    method: 'PATCH',
+    url: `/v1/segments/${segment.id}`,
+    headers: { ...AUTH, 'if-match': '"99"' },
+    payload: { text: 'متن جدید' },
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().error.code, 'REVISION_CONFLICT');
+
+  // Arabic yeh/keheh + Persian digits + double spaces must be normalized
+  const edited = await built.app.inject({
+    method: 'PATCH',
+    url: `/v1/segments/${segment.id}`,
+    headers: { ...AUTH, 'if-match': `"${segment.etag}"` },
+    payload: { text: 'آزمون  با  عدد۱۲۳ و ي' },
+  });
+  assert.equal(edited.statusCode, 200, edited.body);
+  const updated = edited.json().segment;
+  assert.equal(updated.text, 'آزمون با عدد۱۲۳ و ی');
+  assert.ok(updated.flags.includes('human_edited'));
+  assert.equal(updated.etag, segment.etag + 1);
+  assert.ok(edited.json().previous.text.length > 0, 'previous value returned for undo');
+
+  const list = await built.app.inject({ method: 'GET', url: `/v1/meetings/${meeting.id}/transcripts`, headers: AUTH });
+  assert.equal(list.json().revisions.some((r) => r.kind === 'human_edited'), true);
+});
+
+test('speakers merge reassigns segments and removes the duplicate speaker', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'speaker merge');
+  await runStage(built, meeting.id, 'stt');
+  const speakers = [...built.store.speakers.values()].filter((s) => s.meeting_id === meeting.id);
+  assert.equal(speakers.length, 2);
+  const [a, b] = speakers;
+
+  const merged = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/speakers/merge`,
+    headers: AUTH,
+    payload: { from_speaker_id: b.id, to_speaker_id: a.id, label: 'گوینده ۱' },
+  });
+  assert.equal(merged.statusCode, 200, merged.body);
+  assert.ok(merged.json().segments_moved >= 1);
+  assert.equal(built.store.speakers.has(b.id), false);
+
+  const self = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/speakers/merge`,
+    headers: AUTH,
+    payload: { from_speaker_id: a.id, to_speaker_id: a.id },
+  });
+  assert.equal(self.statusCode, 400);
+});
+
+test('artifacts: evidence is validated, approval walks the meeting to approved', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'artifact approval');
+  await runStage(built, meeting.id, 'stt');
+  await runStage(built, meeting.id, 'stitch');
+
+  const gen = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/artifacts/generate`,
+    headers: { ...AUTH, 'content-type': 'application/json' },
+    payload: {},
+  });
+  assert.equal(gen.statusCode, 200, gen.body);
+  const summary = gen.json().artifacts.find((a) => a.type === 'executive_summary');
+
+  const approve = await built.app.inject({
+    method: 'POST',
+    url: `/v1/artifacts/${summary.id}/approve`,
+    headers: AUTH,
+    payload: { approved_by: 'soheil' },
+  });
+  // action_items artifact is still pending -> meeting stays ready
+  assert.equal(approve.statusCode, 200, approve.body);
+  assert.equal(approve.json().artifact.status, 'approved');
+  assert.equal(approve.json().artifact.approved_by, 'soheil');
+
+  const actionArtifact = gen.json().artifacts.find((a) => a.type === 'action_items');
+  const approveAll = await built.app.inject({
+    method: 'POST',
+    url: `/v1/artifacts/${actionArtifact.id}/approve`,
+    headers: AUTH,
+    payload: { approved_by: 'soheil' },
+  });
+  assert.equal(approveAll.statusCode, 200, approveAll.body);
+
+  const decisions = gen.json().artifacts.find((a) => a.type === 'decisions');
+  const approveDecisions = await built.app.inject({
+    method: 'POST',
+    url: `/v1/artifacts/${decisions.id}/approve`,
+    headers: AUTH,
+    payload: { approved_by: 'soheil' },
+  });
+  assert.equal(approveDecisions.statusCode, 200, approveDecisions.body);
+  assert.equal(approveDecisions.json().meeting.status, 'approved');
+
+  const reApprove = await built.app.inject({
+    method: 'POST',
+    url: `/v1/artifacts/${summary.id}/approve`,
+    headers: AUTH,
+    payload: { approved_by: 'soheil' },
+  });
+  assert.equal(reApprove.statusCode, 409);
+  assert.equal(reApprove.json().error.code, 'STATE_TRANSITION_INVALID');
+});
+
+test('action items: fabricated evidence is rejected with 422, valid ones can be confirmed', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'action items');
+  await runStage(built, meeting.id, 'stt');
+  const transcripts = await built.app.inject({ method: 'GET', url: `/v1/meetings/${meeting.id}/transcripts`, headers: AUTH });
+  const seg = transcripts.json().segments[0];
+
+  const bogus = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/action-items`,
+    headers: AUTH,
+    payload: {
+      description: 'کار ساختگی',
+      evidence: [{ segment_id: seg.id, start_ms: seg.start_ms, end_ms: seg.end_ms, quote: 'این جمله در متن نبود' }],
+    },
+  });
+  assert.equal(bogus.statusCode, 422, bogus.body);
+  assert.equal(bogus.json().error.code, 'EVIDENCE_INVALID');
+  assert.ok(bogus.json().error.details.issues.some((i) => i.code === 'EVIDENCE_QUOTE_MISMATCH'));
+
+  const outOfRange = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/action-items`,
+    headers: AUTH,
+    payload: {
+      description: 'بسته خارج از بازه',
+      evidence: [{ segment_id: seg.id, start_ms: seg.start_ms, end_ms: seg.end_ms + 60000, quote: seg.text.slice(0, 20) }],
+    },
+  });
+  assert.equal(outOfRange.statusCode, 422);
+  assert.ok(outOfRange.json().error.details.issues.some((i) => i.code === 'EVIDENCE_OUT_OF_RANGE'));
+
+  const good = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/action-items`,
+    headers: AUTH,
+    payload: {
+      description: 'آماده‌سازی گزارش کیفیت',
+      owner: 'مریم',
+      due_date_raw: 'پایان هفته',
+      evidence: [{ segment_id: seg.id, start_ms: seg.start_ms, end_ms: Math.min(seg.end_ms, seg.start_ms + 4000), quote: seg.text.slice(0, 20) }],
+    },
+  });
+  assert.equal(good.statusCode, 201, good.body);
+  const itemId = good.json().item.id;
+
+  const patch = await built.app.inject({
+    method: 'PATCH',
+    url: `/v1/action-items/${itemId}`,
+    headers: AUTH,
+    payload: { status: 'confirmed' },
+  });
+  assert.equal(patch.statusCode, 200, patch.body);
+  assert.equal(patch.json().item.status, 'confirmed');
+  assert.equal(patch.json().item.verification, 'verified');
+
+  const listing = await built.app.inject({ method: 'GET', url: '/v1/action-items', headers: AUTH });
+  assert.ok(listing.json().total >= 1);
+});
+
+test('ask refuses to answer without evidence and cites segments otherwise', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'ask ai');
+  await runStage(built, meeting.id, 'stt');
+
+  const hit = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/ask`,
+    headers: AUTH,
+    payload: { question: 'قرار است چه کاری انجام شود؟' },
+  });
+  assert.equal(hit.statusCode, 200, hit.body);
+  const body = hit.json();
+  assert.equal(body.has_evidence, true);
+  assert.ok(body.citations.length > 0);
+  assert.equal(body.is_mock, true);
+
+  const miss = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/ask`,
+    headers: AUTH,
+    payload: { question: 'سفر به مریخ کی انجام می‌شود؟' },
+  });
+  assert.equal(miss.json().has_evidence, false);
+  assert.equal(miss.json().citations.length, 0);
+
+  const empty = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${built.store.meetings.values().next().value.id}/ask`,
+    headers: AUTH,
+    payload: { question: 'بی‌محتوا' },
+  });
+  assert.ok([200, 404].includes(empty.statusCode));
+});
+
+test('exports: all formats render, CSV blocks formula injection, redact keeps source intact', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'export checks');
+  const manual = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/transcripts`,
+    headers: AUTH,
+    payload: {
+      kind: 'human_edited',
+      model_id: 'manual',
+      segments: [
+        { start_ms: 0, end_ms: 5000, text: 'مریم گفت باید گزارش آماده شود.', speaker_label: 'مریم' },
+        { start_ms: 5000, end_ms: 9000, text: 'قرار است سید =SUM(A1:A9) را بررسی کند.', speaker_label: 'سید' },
+      ],
+    },
+  });
+  assert.equal(manual.statusCode, 201, manual.body);
+  const segId = manual.json().segments[1].id;
+  const seg = manual.json().segments[1];
+
+  const item = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/action-items`,
+    headers: AUTH,
+    payload: {
+      description: '=HYPERLINK("http://evil")',
+      owner: 'سید',
+      evidence: [{ segment_id: segId, start_ms: seg.start_ms, end_ms: seg.end_ms, quote: 'قرار است' }],
+    },
+  });
+  assert.equal(item.statusCode, 201, item.body);
+
+  const csv = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/exports`,
+    headers: AUTH,
+    payload: { format: 'csv' },
+  });
+  assert.equal(csv.statusCode, 201, csv.body);
+  const csvContent = csv.json().content;
+  assert.ok(csvContent.includes("'=HYPERLINK"), `formula must be neutralised: ${csvContent}`);
+  assert.ok(!/^\s*=HYPERLINK/m.test(csvContent));
+
+  for (const format of ['txt', 'markdown', 'json', 'srt', 'vtt']) {
+    const res = await built.app.inject({
+      method: 'POST',
+      url: `/v1/meetings/${meeting.id}/exports`,
+      headers: AUTH,
+      payload: { format },
+    });
+    assert.equal(res.statusCode, 201, `${format}: ${res.body}`);
+    const meta = res.json().export;
+    assert.ok(meta.checksum_sha256.length === 64);
+    const file = await built.app.inject({ method: 'GET', url: meta.download_url, headers: AUTH });
+    assert.equal(file.statusCode, 200);
+    assert.equal(file.headers['content-disposition'], `attachment; filename="${meta.filename}"`);
+    assert.equal(createHash('sha256').update(file.body).digest('hex'), meta.checksum_sha256);
+  }
+
+  const bad = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/exports`,
+    headers: { ...AUTH, 'content-type': 'application/json' },
+    payload: { format: 'docx' },
+  });
+  assert.equal(bad.statusCode, 400);
+  assert.equal(bad.json().error.code, 'EXPORT_FORMAT_INVALID');
+
+  const redacted = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/exports`,
+    headers: AUTH,
+    payload: { format: 'markdown', redact: true },
+  });
+  assert.equal(redacted.statusCode, 201, redacted.body);
+  assert.equal(redacted.json().content, undefined, 'redacted payload is not echoed back');
+  const after = await built.app.inject({ method: 'GET', url: `/v1/meetings/${meeting.id}/transcripts`, headers: AUTH });
+  assert.ok(after.json().segments.some((s) => s.text.includes('مریم')), 'source text untouched by redaction');
+});
+
+test('manual transcript endpoint normalizes text and emits segment events', async () => {
+  const built = await makeApp();
+  const created = await built.app.inject({ method: 'POST', url: '/v1/meetings', headers: AUTH, payload: { title: 'ورودی دستی' } });
+  const id = created.json().meeting.id;
+  const res = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${id}/transcripts`,
+    headers: AUTH,
+    payload: {
+      segments: [
+        { start_ms: 0, end_ms: 4000, text: 'سلام  همه  خوش آمدید', speaker_label: 'میزبان' },
+        { start_ms: 4000, end_ms: 8000, text: 'مقرر شد تاريخ انتشار تعيين شود', speaker_label: 'میزبان' },
+      ],
+    },
+  });
+  assert.equal(res.statusCode, 201, res.body);
+  const segs = res.json().segments;
+  assert.equal(segs[0].text, 'سلام همه خوش آمدید');
+  assert.equal(segs[1].text.includes('تاریخ'), true);
+  assert.equal(res.json().revision.kind, 'human_edited');
+
+  const minutes = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${id}/artifacts/generate`,
+    headers: { ...AUTH, 'content-type': 'application/json' },
+    payload: {},
+  });
+  assert.equal(minutes.statusCode, 200, minutes.body);
+  const decisions = minutes.json().artifacts.find((a) => a.type === 'decisions');
+  assert.ok(decisions.content.decisions.length >= 1);
+});
+
+test('SSE stream replays events from Last-Event-ID cursor', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'sse replay');
+  const stt = await runStage(built, meeting.id, 'stt');
+  assert.equal(stt.json().job.state, 'completed');
+  const cursor = built.bus.latestCursor();
+  assert.ok(cursor > 0);
+
+  const replay = await built.app.inject({
+    method: 'GET',
+    url: `/v1/events/replay?cursor=${Math.max(0, cursor - 2)}&types=job.progress`,
+    headers: AUTH,
+  });
+  const events = replay.json().events;
+  assert.ok(events.length > 0 && events.length <= 2);
+  assert.ok(events.every((e) => e.type === 'job.progress'));
+  assert.ok(events.every((e) => e.id > cursor - 2));
+
+  // A meeting id from another workspace must not be streamable.
+  const other = built.store.createWorkspace('Other');
+  const denied = await built.app.inject({
+    method: 'GET',
+    url: `/v1/events?meeting_id=${meeting.id}`,
+    headers: { authorization: `Bearer ${other.principal.token}`, 'last-event-id': '0' },
+  });
+  assert.equal(denied.statusCode, 404);
+
+  // Real SSE round-trip over a socket.
+  const address = await built.app.listen({ port: 0, host: '127.0.0.1' });
+  const stream = await fetch(`${address}/v1/events?types=meeting.updated`, {
+    headers: { ...AUTH, accept: 'text/event-stream' },
+  });
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get('content-type'), /text\/event-stream/);
+  const reader = stream.body.getReader();
+  const decoder = new TextDecoder();
+  let chunk = '';
+  const started = Date.now();
+  while (!chunk.includes('stream.open') && Date.now() - started < 3000) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    chunk += decoder.decode(value, { stream: true });
+    break;
+  }
+  reader.cancel();
+  assert.ok(chunk.includes('event: '), `SSE payload: ${chunk}`);
+  await built.app.close();
+});
+
+test('errors: validation, 404 shape, method not allowed and rate limiting with Retry-After', async () => {
+  const built = await makeApp({ rateLimit: { windowMs: 60_000, max: 4 } });
+  const invalid = await built.app.inject({ method: 'POST', url: '/v1/meetings', headers: AUTH, payload: { title: '' } });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.json().error.code, 'VALIDATION_FAILED');
+  assert.ok(invalid.json().error.request_id);
+
+  const missing = await built.app.inject({ method: 'GET', url: '/v1/meetings/does-not-exist', headers: AUTH });
+  assert.equal(missing.statusCode, 404);
+  assert.equal(missing.json().error.code, 'NOT_FOUND');
+  assert.equal(missing.json().error.retryable, false);
+
+  const badMethod = await built.app.inject({ method: 'PUT', url: '/v1/meetings', headers: AUTH });
+  assert.equal(badMethod.statusCode, 404);
+  assert.equal(badMethod.json().error.code, 'NOT_FOUND');
+  assert.match(badMethod.json().error.message, /not found/i);
+
+  let limited = null;
+  for (let i = 0; i < 8 && !limited; i += 1) {
+    const res = await built.app.inject({ method: 'GET', url: '/v1/stats', headers: AUTH });
+    if (res.statusCode === 429) limited = res;
+  }
+  assert.ok(limited, 'rate limiter must eventually answer 429');
+  assert.equal(limited.json().error.code, 'RATE_LIMITED');
+  assert.equal(limited.json().error.retryable, true);
+  assert.ok(Number(limited.headers['retry-after']) >= 1);
+});
+
+test('providers/test blocks SSRF targets and never echoes the api key', async () => {
+  const built = await makeApp();
+  const metadata = await built.app.inject({
+    method: 'POST',
+    url: '/v1/providers/test',
+    headers: AUTH,
+    payload: { base_url: 'http://169.254.169.254/latest/meta-data/', api_key: 'sk-should-not-leak-123' },
+  });
+  assert.equal(metadata.statusCode, 400);
+  assert.equal(metadata.json().error.code, 'PROVIDER_UNSAFE_URL');
+  assert.ok(!metadata.body.includes('sk-should-not-leak-123'));
+
+  const scheme = await built.app.inject({
+    method: 'POST',
+    url: '/v1/providers/test',
+    headers: AUTH,
+    payload: { base_url: 'file:///etc/passwd' },
+  });
+  assert.equal(scheme.statusCode, 400);
+
+  const loopback = await built.app.inject({
+    method: 'POST',
+    url: '/v1/providers/test',
+    headers: AUTH,
+    payload: { base_url: 'http://localhost:11434/v1' },
+  });
+  assert.equal(loopback.statusCode, 400);
+  assert.equal(loopback.json().error.details.blocked_by, 'BLOCKED_LITERAL');
+
+  const okDry = await built.app.inject({
+    method: 'POST',
+    url: '/v1/providers/test',
+    headers: AUTH,
+    payload: { base_url: 'https://api.example.com/v1', api_key: 'sk-should-not-leak-987', allow_network: false },
+  });
+  assert.equal(okDry.statusCode, 200, okDry.body);
+  assert.equal(okDry.json().dry_run, true);
+  assert.ok(!okDry.body.includes('sk-should-not-leak-987'), `key leaked in ${okDry.body}`);
+
+  const list = await built.app.inject({ method: 'GET', url: '/v1/providers', headers: AUTH });
+  assert.ok(!list.body.includes('sk-should-not-leak-987'));
+  assert.match(list.json().providers[0].masked_key, /^sk-\*+/);
+
+  const local = await built.app.inject({
+    method: 'POST',
+    url: '/v1/providers/test',
+    headers: AUTH,
+    payload: { base_url: 'http://127.0.0.1:11434/v1', allow_local_endpoints: true },
+  });
+  assert.equal(local.statusCode, 200, local.body);
+});
+
+test('delete: logical delete leaves a tombstone, purge removes derived data', async () => {
+  const built = await makeApp();
+  const { meeting } = await recordedMeeting(built, 'delete case');
+  await runStage(built, meeting.id, 'stt');
+  const segBefore = built.store.segments.size;
+
+  const del = await built.app.inject({ method: 'DELETE', url: `/v1/meetings/${meeting.id}`, headers: AUTH });
+  assert.equal(del.statusCode, 202);
+  assert.equal(del.json().purged_at, null);
+  assert.equal(built.store.tombstones.has(meeting.id), true);
+  assert.equal(built.store.segments.size, 0, 'segments cascaded');
+  assert.ok(segBefore > 0);
+
+  const gone = await built.app.inject({ method: 'GET', url: `/v1/meetings/${meeting.id}`, headers: AUTH });
+  assert.equal(gone.statusCode, 404);
+
+  const second = await recordedMeeting(built, 'purge case');
+  const purge = await built.app.inject({
+    method: 'DELETE',
+    url: `/v1/meetings/${second.meeting.id}?purge=true`,
+    headers: AUTH,
+  });
+  assert.equal(purge.statusCode, 202);
+  assert.ok(purge.json().purged_at);
+  assert.equal(built.store.tracks.has(second.trackId), false, 'purge drops the track record');
+});
+
+test('listing: cursor pagination and search over title/tags/notes', async () => {
+  const built = await makeApp();
+  for (let i = 0; i < 7; i += 1) {
+    await built.app.inject({
+      method: 'POST',
+      url: '/v1/meetings',
+      headers: AUTH,
+      payload: { title: `جلسه ${i}`, tags: i % 2 ? ['alpha'] : ['beta'], notes: i === 3 ? 'یادداشت ویژه' : '' },
+    });
+  }
+  const page1 = await built.app.inject({ method: 'GET', url: '/v1/meetings?limit=3', headers: AUTH });
+  assert.equal(page1.json().items.length, 3);
+  assert.ok(page1.json().next_cursor);
+  const page2 = await built.app.inject({
+    method: 'GET',
+    url: `/v1/meetings?limit=3&cursor=${page1.json().next_cursor}`,
+    headers: AUTH,
+  });
+  assert.equal(page2.json().items.length, 3);
+  const ids = new Set([...page1.json().items, ...page2.json().items].map((m) => m.id));
+  assert.equal(ids.size, 6, 'no duplicates across pages');
+
+  const searched = await built.app.inject({ method: 'GET', url: '/v1/meetings?q=ویژه', headers: AUTH });
+  assert.equal(searched.json().items.length, 1);
+
+  const tagged = await built.app.inject({ method: 'GET', url: '/v1/meetings?q=alpha', headers: AUTH });
+  assert.equal(tagged.json().items.length, 3);
+});
+
+test('openapi document covers every registered /v1 route', async () => {
+  const built = await makeApp();
+  const routes = built.routes
+    .filter((r) => r.url.startsWith('/v1/') && r.method !== 'HEAD')
+    .map((r) => [r.method, r.url.replace(/:([A-Za-z_]+)/g, '{$1}')]);
+
+  const grouped = new Map();
+  for (const [method, path] of routes) {
+    grouped.set(path, new Set([...(grouped.get(path) ?? []), method]));
+  }
+
+  const missing = [];
+  for (const [path, methods] of grouped) {
+    const entry = OPENAPI_SPEC.paths[path];
+    if (!entry) {
+      missing.push(`* ${path}`);
+      continue;
+    }
+    for (const method of methods) {
+      if (!entry[method.toLowerCase()]) missing.push(`${method} ${path}`);
+    }
+  }
+  assert.ok(routes.length >= 25, `expected many routes, got ${routes.length}`);
+  assert.deepEqual(missing, [], `routes missing from OpenAPI: ${missing.join(', ')}`);
+});

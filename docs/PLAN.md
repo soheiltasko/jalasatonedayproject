@@ -30,8 +30,12 @@
 - [x] وارد کردن فایل صوتی/ویدیویی (WAV/MP3/M4A/MP4/WebM/FLAC) با پیش‌نمایش مدت
 
 ## Phase 4 — Backend اختیاری و سرویس API (Milestone 4)
-- [ ] `services/api`: Fastify API طبق قرارداد بخش ۹ (`/v1/meetings`, `/tracks`, `/jobs`, `/transcripts`, `/coverage`, `/artifacts`, `/action-items`, `/exports`, `/ask`, `/capabilities`, `/models`)
-- [ ] تست‌های یکپارچه‌سازی API
+- [x] `services/api`: Fastify API طبق قرارداد بخش ۹ (`/v1/meetings`, `/tracks`, `/jobs`, `/transcripts`, `/coverage`, `/artifacts`, `/action-items`, `/exports`, `/ask`, `/capabilities`, `/models`, `/providers`, `/events`)
+- [x] احراز هویت bearer + ایزولاسیون workspace، state machine، If-Match/409، idempotency، 413/429، SSE با event cursor
+- [x] سرور API (pipeline) با آداپترهای Mock STT/LLM، Coverage Ledger، QA، تولید صورت‌جلسه و ۶ فرمت خروجی
+- [x] قرارداد OpenAPI 3.1 (`docs/openapi.json`, `services/api/openapi.json`) + کنسول عملیاتی فارسی
+- [x] تست‌های یکپارچه‌سازی API (۲۲ سناریو با `app.inject`)
+- [x] `docs/API.md` و ADR مربوط به همکار محلی
 
 ## Phase 5 — Desktop (Tauri) و Android (Kotlin/Compose) (Milestone 5)
 - [ ] اسکلت `apps/desktop` (Tauri 2 + Rust) و سند راهنمای build برای Windows (WASAPI loopback + whisper.cpp)

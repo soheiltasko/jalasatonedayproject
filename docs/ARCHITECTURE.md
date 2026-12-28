@@ -24,3 +24,37 @@ docs/                   # مستندات، ADRها، Threat Model، Test Matrix�
 - **Web**: IndexedDB برای metadata و transcriptها؛ ذخیره صوت به صورت Blob در IndexedDB (با بررسی quota مرورگر).
 - **Desktop (هدف)**: SQLite محلی + فایل صوتی raw دست‌نخورده (WAV/FLAC).
 - **Android (هدف)**: SQLite/Room + فایل صوتی محلی با Foreground Service.
+
+## همکار محلی (`services/api`) — Phase 4
+لایه‌ها (وابستگی فقط به سمت پایین، مطابق اصول بالا):
+
+```text
+routes/*   HTTP contract: validation, status codes, etag/If-Match, SSE
+   ↓
+pipeline   use cases: job stages ingest→vad→stt→stitch→qa→diarization→minutes→export
+   ↓
+store      repository boundary (MemoryStore today, SQLite tomorrow) + audit + vault
+   ↓
+packages/*  contracts · transcript-engine · export · ai-adapters (ports + mocks)
+```
+
+- **Domain از packages می‌آید، نه از سرویس**: `Meeting`، `Segment`، `Job`،
+  `CoverageSpan`، state machine و validatorها از `@meeting-intel/contracts` import
+  می‌شوند؛ سرویس فقط `etag` (برای `If-Match`) و فیلدهای حاکمیتی
+  (`cancel_requested`، `params`) را اضافه می‌کند.
+- **Auth = bearer token → workspace**: هر منبع با `workspace_id` غربال می‌شود و
+  دسترسی بین workspaceها `404` می‌دهد (نه `403`) تا وجود منابع افشا نشود.
+- **صف job درون‌روندی است**: `JobRunner` promise هر job را نگه می‌دارد،
+  cancellation همکاری‌کننده است (بررسی بین tickها) و `retry` با `attempt+1`
+  کلید idempotency جدید می‌گیرد — طبق بخش ۹ سند.
+- **رویدادها**: `EventBus` یک بافر حلقوی ۵۰۰ رویداد است؛ `GET /v1/events` (SSE با
+  `Last-Event-ID`) و `GET /v1/events/replay?cursor=` همان cursor را بازیابی می‌کنند.
+- **صورت‌جلسه از شاهد جدا نمی‌شود**: `extractActionItems`/`MockLlmAdapter` تنها
+  slices literals از متن section را به‌عنوان quote تولید می‌کنند و
+  `validateActionItem` قبل از ذخیره اجرا می‌شود؛ مورد نامعتبر `422 EVIDENCE_INVALID`
+  یا `validation_issues` روی artifact می‌شود و تایید را بلاک می‌کند.
+- **پوشش صدا خودکار است**: `POST /v1/tracks/{id}/complete` با
+  `buildCoverageFromChunks` هم spanهای ضبط‌شده و هم `capture_gap` ناشی از seq
+  جاافتاده را ثبت می‌کند؛ مکث‌ها به‌عنوان بازه عمدی نگه داشته می‌شوند.
+- **بدون bind عمومی**: پیش‌فرض `127.0.0.1`؛ برای شبکه باید `MI_ALLOW_REMOTE=1`
+  صریح ست شود (در sandbox برای live preview ست می‌شود).
