@@ -8,6 +8,7 @@
     "build": "node scripts/verify-project.mjs",
     "test": "node --test test/*.test.mjs",
     "gradle:test": "gradle -p . testDebugUnitTest",
-    "gradle:assemble": "gradle -p . assembleDebug"
+    "gradle:assemble": "gradle -p . assembleDebug",
+    "verify": "node scripts/verify-project.mjs"
   }
 }

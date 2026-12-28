@@ -84,7 +84,9 @@ Deployment (static hosting, systemd unit, TLS, pairing over LAN):
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Backup/restore and secure deletion:
 [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md). Models, licenses and the install gate:
 [docs/MODELS.md](docs/MODELS.md). Security controls with test references:
-[docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
+[docs/THREAT-MODEL.md](docs/THREAT-MODEL.md). End-user walkthrough (fa + en):
+[docs/USER-GUIDE.md](docs/USER-GUIDE.md). Benchmark/stress procedure (results currently
+`unmeasured`, by design): [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 

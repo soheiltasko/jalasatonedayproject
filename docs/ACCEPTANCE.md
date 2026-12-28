@@ -63,7 +63,9 @@
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
 | Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ⏳ | no device/browser farm in this environment; capability gating is implemented and tested at source level |
-| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | lock file committed (`package-lock.json`), all build/test steps green. **Signing: none** (`certificateThumbprint: null`). **SBOM/release notes: not produced** |
+| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | workflow committed at [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (3 jobs: Node, Windows `cargo test`, Android gradle). **It has never executed** — no runner has seen this repo, so its first run is itself a verification task. Lock file committed (`package-lock.json`); every step that *can* run here was run and is green (build, typecheck, 93 tests, `check:native`, android `verify`, `openapi` snapshot diff, `models:report`, `npm audit`). **Signing / SBOM / release notes: not produced** |
+| Benchmark report (§13 WER/DER/RTF/RAM, §11 3-hour stress) | ⏳ | procedure + recording tables in [docs/BENCHMARKS.md](BENCHMARKS.md); every row is `unmeasured`. No numbers were invented |
+| User guide (fa + en) | ✅ | [docs/USER-GUIDE.md](USER-GUIDE.md) — five golden paths, troubleshooting table, operator reference |
 
 ## ۳. §14 milestones — Definition of Done
 
@@ -93,6 +95,7 @@
 12. **Web has no JSON-restore UI** — backup is `exportMeetingJson`, restore is manual (`BACKUP-RESTORE.md` §2.1).
 13. **Android Gradle wrapper is not committed** (no JDK here); one command to generate (`docs/BUILD-ANDROID.md` §1).
 14. **Model manifests ship unverified** (`hash: "pending-verification"`, `npm run models:report` → `installable 0`): the gate refuses to install any model until an operator records a measured checksum and accepted license.
+15. **CI workflow exists but has never run** — `.github/workflows/ci.yml` is committed (3 jobs), but no runner has executed it; the `cargo fmt --check` step is commented out until a local format pass.
 
 ## ۵. Sign-off position
 

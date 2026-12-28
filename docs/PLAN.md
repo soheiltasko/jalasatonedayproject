@@ -60,6 +60,9 @@
 - [x] تست‌های `apps/web` (۱۲ تست source-contract: consent gate، بدون XSS، storage نسخه‌دار، export surface، RTL/dark)
 - [x] امنیت supply chain: ارتقای `vite` 5.4.21 → **6.4.6** برای رفع RCE بحرانی dev-server (GHSA-p4f5-76q4-ffq7) و esbuild `<=0.24.2` → `npm audit` **۰ آسیب‌پذیری**
 - [x] سیاست فضای دیسک دسکتاپ از probe جدا شد (`headroom_decision`) + probe واقعی `GetDiskFreeSpaceExW` (Windows) و تست خط‌مشی
-- [x] `docs/ACCEPTANCE.md`: چک‌لیست §13 و DoD §14 با شاهد قابل‌تکرار + ۱۴ محدودیت واقعی
+- [x] `docs/ACCEPTANCE.md`: چک‌لیست §13 و DoD §14 با شاهد قابل‌تکرار + ۱۵ محدودیت واقعی
 - [x] `docs/THREAT-MODEL.md`: جدول وضعیت کنترل‌ها با ارجاع به تست‌ها
-- [x] `docs/BLOCKERS.md` §15–17 (رمزنگاری at rest، نبود CI/signing/SBOM، dev-server)
+- [x] `.github/workflows/ci.yml`: سه job (Node build/typecheck/test + `openapi` snapshot diff + `npm audit` / Windows `cargo test` / Android gradle unit+assemble) — **هنوز روی runner اجرا نشده**
+- [x] `docs/USER-GUIDE.md` دوزبانه (۵ مسیر طلایی §11: شروع، بازبینی، export، sync، restore + عیب‌یابی)
+- [x] `docs/BENCHMARKS.md`: پروتکل اندازه‌گیری WER/CER/DER/RTF/RAM/stress-180min + جدول نتایج (همه `unmeasured` — عدد ساختیم)
+- [x] `docs/BLOCKERS.md` §15–17 (رمزنگاری at rest، نبود CI/signing/SBOM اجراشده، dev-server)

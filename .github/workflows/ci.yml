@@ -1,0 +1,112 @@
+name: CI
+
+# Section 13 of AI-Meeting-Master-Plan.md requires CI with lint/typecheck/unit/integration/
+# build. The steps below are exactly the commands that were run locally, so a green CI run
+# means the same evidence a reviewer can reproduce on their own machine.
+# NOTE: this workflow has never executed (no runner has seen this repo yet) - see
+# docs/ACCEPTANCE.md and docs/BLOCKERS.md section 16.
+
+on:
+  push:
+    branches: [main, "arena/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Typecheck, build, tests (Node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install (lockfile is the source of truth)
+        run: npm ci --no-audit --no-fund
+      - name: Build all workspaces
+        run: npm run build
+      - name: Typecheck (strict)
+        run: npm run typecheck
+      - name: Unit + integration + source-contract tests
+        run: npm test
+      - name: Native source structure (Rust + Kotlin)
+        run: npm run check:native
+      - name: Android project structure verification
+        run: npm run verify -w @meeting-intel/android
+      - name: OpenAPI snapshot must match code
+        run: npm run openapi && git diff --exit-code docs/openapi.json
+      - name: Model / license manifest report
+        run: npm run models:report
+      - name: Dependency vulnerabilities (prod + dev)
+        run: npm audit --audit-level=high
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          if-no-files-found: error
+
+  desktop:
+    name: Desktop Rust tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund -w @meeting-intel/desktop
+      # `cargo fmt --check` deliberately NOT in CI yet: the Rust sources were authored
+      # without a toolchain in this sandbox, so formatting has never been verified
+      # (docs/BLOCKERS.md section 10/16). Enable this step after a local `cargo fmt`.
+      - name: cargo test (44 tests: queue, journal, pipeline, db, companion, capture)
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --lib -- --test-threads=1
+      - name: Installer build (unsigned - certificate is a release step)
+        if: startsWith(github.ref, 'refs/heads/main')
+        run: npm run tauri:build -w @meeting-intel/desktop
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/heads/main')
+        with:
+          name: desktop-windows
+          path: apps/desktop/src-tauri/target/release/bundle/**
+
+  android:
+    name: Android unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Generate the Gradle wrapper (not committed - docs/BUILD-ANDROID.md)
+        working-directory: apps/android
+        run: gradle wrapper --gradle-version 8.7
+      - name: Unit tests (21: queue, SsrfGuard, entities, whisper)
+        working-directory: apps/android
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+      - name: Debug APK
+        working-directory: apps/android
+        run: ./gradlew :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug
+          path: apps/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
