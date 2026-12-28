@@ -366,13 +366,22 @@ async function runStage(
       });
 
       const created: Array<{ id: UUID; valid: boolean; issues: string[] }> = [];
-      const proposed = minutes.action_items.length
+      const rawProposed = minutes.action_items.length
         ? minutes.action_items
         : extractActionItems(segments, {
             participants: [...store.participants.values()]
               .filter((p) => p.meeting_id === meeting.id)
               .map((p) => p.display_name),
           }).map((a) => ({ ...a, meeting_id: meeting.id }));
+
+      // The same commitment can be repeated across turns; keep one item per description.
+      const seen = new Set<string>();
+      const proposed = rawProposed.filter((item) => {
+        const key = item.description.replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 90);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
 
       for (const item of proposed) {
         const withMeeting = { ...item, meeting_id: meeting.id };
