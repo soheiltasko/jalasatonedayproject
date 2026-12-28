@@ -4,10 +4,17 @@ name: CI
 # build. The steps below are exactly the commands that are reproducible locally, so a green
 # CI run means the same evidence a reviewer can reproduce on their own machine.
 #
-# STATUS (docs/ACCEPTANCE.md, docs/BLOCKERS.md section 16): the first run of this file failed
-# at the workflow-validation stage (an empty `with:` block after removing rustfmt), so no job
-# ever executed. The Windows and Android jobs below have therefore STILL never run 44 cargo
-# tests / 21 Kotlin tests. Enabling `cargo fmt --check` and artifact signing stays a follow-up.
+# RUN HISTORY (kept honest - docs/ACCEPTANCE.md §2, docs/BLOCKERS.md §16):
+#   run 52260872023 - workflow-validation failure, 0 jobs created (empty `with:` block and a
+#                     plain-scalar step name containing ": "). Fixed.
+#   run 52370977955 - all three jobs executed and all three failed:
+#                     Node build exit 2 `Cannot find module '@meeting-intel/contracts'`
+#                       (root `npm run build --workspaces` is alphabetical, not topological);
+#                     Android exit 1 at `gradle wrapper` (no Gradle on ubuntu-24.04 images);
+#                     Desktop exit 101 inside `cargo test --lib` (first real compile of the
+#                       4,239-line Rust crate - errors surfaced as annotations below).
+#   A green native run has still NOT been observed. 44 cargo tests / 21 Kotlin tests remain
+#   "written, executed only on runners once this file is green".
 
 on:
   push:
@@ -35,11 +42,11 @@ jobs:
           cache: npm
       - name: Install (lockfile is the source of truth)
         run: npm ci --no-audit --no-fund
-      - name: Build all workspaces
+      - name: Build all workspaces (topological order)
         run: npm run build
       - name: Typecheck (strict)
         run: npm run typecheck
-      - name: Unit + integration + source-contract tests (93)
+      - name: Unit + integration + source-contract tests (103)
         run: npm test
       - name: Native source structure (Rust + Kotlin)
         run: npm run check:native
@@ -74,9 +81,18 @@ jobs:
       # root install: npm workspaces need the full lockfile, not a single workspace
       - name: Install
         run: npm ci --no-audit --no-fund
-      - name: "cargo test --lib (queue, journal, pipeline, db, companion, capture)"
+      - name: "cargo test --lib (44 tests: queue, journal, pipeline, db, companion, capture)"
         working-directory: apps/desktop/src-tauri
-        run: cargo test --lib -- --test-threads=1
+        # rustc diagnostics do not match a default problem matcher and the runner log is not
+        # readable from the sandbox, so failures are re-emitted as annotations.
+        run: |
+          set -o pipefail
+          cargo test --lib -- --test-threads=1 2>&1 | tee /tmp/cargo.log || {
+            grep -E "^error" /tmp/cargo.log | head -30 | sed 's/^/::error::cargo: /'
+            grep -E "^\s+--> " /tmp/cargo.log | head -30 | sed 's/^/::error::cargo at: /'
+            grep -E "^test result|^error\[E" /tmp/cargo.log | head -10 | sed 's/^/::error::cargo summary: /'
+            exit 1
+          }
       - name: Windows installer (NSIS, unsigned)
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
         run: npm run tauri:build -w @meeting-intel/desktop
@@ -97,21 +113,33 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
+      # ubuntu-24.04 images no longer ship a standalone `gradle`, and the wrapper jar is not
+      # committed (docs/BUILD-ANDROID.md §1), so install a pinned distribution.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
       - name: Install (for the source-contract tests of this app)
         run: npm ci --no-audit --no-fund
-      - name: Generate the Gradle wrapper (not committed - docs/BUILD-ANDROID.md)
+      - name: "gradle :app:testDebugUnitTest (21 tests: queue, SsrfGuard, entities, whisper)"
         working-directory: apps/android
-        run: gradle wrapper --gradle-version 8.7
-      - name: "Unit tests (21: queue, SsrfGuard, entities, whisper)"
-        working-directory: apps/android
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --no-daemon 2>&1 | tee /tmp/gradle.log || {
+            grep -E "^(e: |FAILURE|BUILD FAILED)|What went wrong|^> " /tmp/gradle.log -A2 | head -40 | sed 's/^/::error::gradle: /'
+            exit 1
+          }
       - name: Debug APK
         working-directory: apps/android
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon 2>&1 | tee /tmp/gradle-apk.log || {
+            grep -E "^(e: |FAILURE)|What went wrong|^> " /tmp/gradle-apk.log -A2 | head -40 | sed 's/^/::error::gradle: /'
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: android-debug

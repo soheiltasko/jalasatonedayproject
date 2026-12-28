@@ -9,9 +9,9 @@
     "services/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present && node --test test/*.test.mjs",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w packages/contracts --if-present && npm run build -w packages/design-tokens --if-present && npm run build -w packages/transcript-engine --if-present && npm run build -w packages/export --if-present && npm run build -w packages/ai-adapters --if-present && npm run build -w services/api --if-present && npm run build -w apps/web --if-present && npm run build -w apps/desktop --if-present && npm run build -w apps/android --if-present",
+    "test": "npm run test -w packages/contracts --if-present && npm run test -w packages/design-tokens --if-present && npm run test -w packages/transcript-engine --if-present && npm run test -w packages/export --if-present && npm run test -w packages/ai-adapters --if-present && npm run test -w services/api --if-present && npm run test -w apps/web --if-present && npm run test -w apps/desktop --if-present && npm run test -w apps/android --if-present && node --test test/*.test.mjs",
+    "typecheck": "npm run typecheck -w packages/contracts --if-present && npm run typecheck -w packages/design-tokens --if-present && npm run typecheck -w packages/transcript-engine --if-present && npm run typecheck -w packages/export --if-present && npm run typecheck -w packages/ai-adapters --if-present && npm run typecheck -w services/api --if-present && npm run typecheck -w apps/web --if-present && npm run typecheck -w apps/desktop --if-present && npm run typecheck -w apps/android --if-present",
     "dev:web": "npm run dev --workspace=apps/web",
     "dev:api": "npm run build --workspace=@meeting-intel/api && MI_HOST=0.0.0.0 MI_ALLOW_REMOTE=1 node services/api/dist/server.js",
     "start:api": "node services/api/dist/server.js",

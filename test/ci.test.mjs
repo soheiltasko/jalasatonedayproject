@@ -19,6 +19,16 @@ const raw = readFileSync(WF_PATH, 'utf8');
 const wf = yamlLoad(raw);
 
 const jobs = Object.entries(wf?.jobs ?? {});
+
+// Workspace dependency graph (mirrors the `dependencies` fields; kept literal so a typo in
+// package.json fails this test instead of silently reordering CI).
+const DEPENDS_ON = {
+  'packages/transcript-engine': ['packages/contracts'],
+  'packages/export': ['packages/contracts'],
+  'packages/ai-adapters': ['packages/contracts'],
+  'services/api': ['packages/contracts', 'packages/ai-adapters', 'packages/export', 'packages/transcript-engine'],
+  'apps/web': ['packages/contracts', 'packages/ai-adapters', 'packages/export', 'packages/transcript-engine', 'packages/design-tokens'],
+};
 const allSteps = jobs.flatMap(([name, j]) =>
   (j.steps ?? []).map((s) => ({ job: name, ...s })),
 );
@@ -147,12 +157,45 @@ test('jobs install from the lockfile at the repo root (npm workspaces)', () => {
   }
 });
 
-test('android job generates the uncommitted gradle wrapper before ./gradlew', () => {
-  const steps = wf.jobs.android.steps.map((s) => String(s.run ?? ''));
-  const wrapper = steps.findIndex((r) => /gradle wrapper/.test(r));
-  const usesWrapper = steps.findIndex((r) => r.includes('./gradlew'));
-  assert.ok(wrapper >= 0, 'no `gradle wrapper` step (wrapper jar is not committed)');
-  assert.ok(usesWrapper > wrapper, './gradlew used before the wrapper is generated');
+test('android job installs a gradle distribution (runner images have none, wrapper is uncommitted)', () => {
+  const uses = wf.jobs.android.steps.map((s) => s.uses ?? '');
+  assert.ok(
+    uses.some((u) => /gradle\/actions\/setup-gradle/.test(u)),
+    'CI must pin a Gradle distribution: ubuntu-24.04 images ship no standalone gradle and apps/android/gradle/wrapper is not committed',
+  );
+  const gradleVer = wf.jobs.android.steps.find((s) => /setup-gradle/.test(s.uses ?? ''))?.with?.['gradle-version'];
+  assert.equal(String(gradleVer), '8.7', 'CI gradle must match docs/BUILD-ANDROID.md');
+  const runs = wf.jobs.android.steps.map((s) => String(s.run ?? ''));
+  assert.ok(!runs.some((r) => r.includes('./gradlew')), 'no ./gradlew before a wrapper exists');
+  assert.ok(runs.some((r) => /gradle :app:testDebugUnitTest/.test(r)), 'kotlin unit tests must run');
+});
+
+test('cargo and gradle failures are surfaced as annotations (runner logs are unreadable here)', () => {
+  for (const job of ['desktop', 'android']) {
+    const runs = wf.jobs[job].steps.map((s) => String(s.run ?? '')).join('\n');
+    assert.match(runs, /set -o pipefail/, `${job}: pipe to tee must not swallow the exit code`);
+    assert.match(runs, /::error::/, `${job}: compiler errors must be emitted as ::error:: annotations`);
+  }
+});
+
+test('root build/typecheck/test scripts are topological, not alphabetical', () => {
+  // Regression for CI run 52370977955: `npm run build --workspaces` built ai-adapters before
+  // contracts, so tsc failed with "Cannot find module '@meeting-intel/contracts'".
+  const root = pkg('.');
+  for (const script of ['build', 'typecheck']) {
+    const calls = [...String(root.scripts[script]).matchAll(/npm run [a-z]+ -w (\S+) --if-present/g)].map((m) => m[1]);
+    assert.ok(calls.length >= 9, `${script}: expected all workspaces, got ${calls.length}`);
+    const idx = Object.fromEntries(calls.map((c, i) => [c, i]));
+    for (const [dependent, deps] of Object.entries(DEPENDS_ON)) {
+      assert.ok(idx[dependent] !== undefined, `${script}: ${dependent} missing`);
+      for (const dep of deps) {
+        assert.ok(idx[dep] !== undefined && idx[dep] < idx[dependent],
+          `${script}: ${dep} must be built before ${dependent}`);
+      }
+    }
+    assert.ok(!/npm run build --workspaces/.test(root.scripts[script]), `${script}: --workspaces is alphabetical`);
+  }
+  assert.match(root.scripts.test, /node --test test\/\*\.test\.mjs$/, 'repo-level tests must run in npm test');
 });
 
 test('steps that need a toolchain declare it', () => {
@@ -179,5 +222,9 @@ test('CI keeps the spec artifacts honest', () => {
 test('the honesty note about never-executed jobs is still in the file', () => {
   // docs/ACCEPTANCE.md and docs/BLOCKERS.md §16 claim CI has not been proven green;
   // if someone deletes the workflow comment while that claim stands, fail loudly.
-  assert.match(raw, /have therefore STILL never run|never executed/i);
+  assert.match(
+    raw,
+    /green native run has still NOT been observed|never executed|have therefore STILL never run/i,
+    'the workflow must keep a truthful status note about unobserved jobs',
+  );
 });
