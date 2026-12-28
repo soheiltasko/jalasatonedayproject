@@ -18,7 +18,7 @@
 | `npm install` | ok | npm workspaces, no pnpm |
 | `npm run build` | **exit 0** | 9 workspaces: contracts · design-tokens · transcript-engine · export · ai-adapters · web · desktop (icons + `vite build`) · android (`verify-project.mjs`) · api |
 | `npm run typecheck` | **exit 0** | TypeScript strict across all workspaces |
-| `npm test` | **103 pass / 0 fail** | breakdown below |
+| `npm test` | **105 pass / 0 fail** | breakdown below |
 | `npm run check:native` | ok | 12 Rust + 16 Kotlin files structurally balanced, no `todo!`/merge markers |
 | `npm run openapi` | ok | 36 paths / 66 operations → `docs/openapi.json` |
 | `npm run models:report` | ok | 4 manifests, **all `BLOCKED:hash_unverified`** (no measured checksum exists here) |
@@ -34,7 +34,7 @@
 cause — an empty `with:` block left behind when a `components: rustfmt` line was deleted, and a
 step name whose plain scalar contained `": "`. Both are fixed, `@tauri-apps/cli@^2.13.1` was
 added as a devDependency (CI calls `tauri:build`), the Android job got a `verify` script it
-references, and 10 new repo-level tests (`test/ci.test.mjs`) now validate the workflow file
+references, and 12 new repo-level tests (`test/ci.test.mjs`) now validate the workflow file
 locally so this class of failure cannot ship silently again. **A green Windows/Android run has
 still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written but unexecuted*.
 
@@ -76,7 +76,7 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
 | Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ⏳ | no device/browser farm in this environment; capability gating is implemented and tested at source level |
-| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | workflow committed at [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (3 jobs: Node, Windows `cargo test`, Android gradle). **It has never executed** — no runner has seen this repo, so its first run is itself a verification task. Lock file committed (`package-lock.json`); every step that *can* run here was run and is green (build, typecheck, 103 tests, `check:native`, android `verify`, `openapi` snapshot diff, `models:report`, `npm audit`). **Signing / SBOM / release notes: not produced** |
+| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | workflow committed at [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (3 jobs: Node, Windows `cargo test`, Android gradle). **It has never executed** — no runner has seen this repo, so its first run is itself a verification task. Lock file committed (`package-lock.json`); every step that *can* run here was run and is green (build, typecheck, 105 tests, `check:native`, android `verify`, `openapi` snapshot diff, `models:report`, `npm audit`). **Signing / SBOM / release notes: not produced** |
 | Benchmark report (§13 WER/DER/RTF/RAM, §11 3-hour stress) | ⏳ | procedure + recording tables in [docs/BENCHMARKS.md](BENCHMARKS.md); every row is `unmeasured`. No numbers were invented |
 | User guide (fa + en) | ✅ | [docs/USER-GUIDE.md](USER-GUIDE.md) — five golden paths, troubleshooting table, operator reference |
 
@@ -117,7 +117,7 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 
 - **Software scope:** complete for the local-first core (capture pipeline, durable queues,
   coverage ledger, evidence-backed minutes, exports, companion API, desktop + Android clients)
-  with **103 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
+  with **105 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
   a documented, consented design.
 - **Product acceptance:** **cannot** be declared yet. §13 requires measured quality on real
   audio and real devices; §14 requires signed installers and a benchmark report. Those
@@ -128,7 +128,7 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 
 ```bash
 npm install
-npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 103 pass
+npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 105 pass
 npm run check:native                              # 12 Rust + 16 Kotlin files
 npm run models:report                             # installable 0 until hashes are measured
 npm audit                                         # 0 vulnerabilities

@@ -111,7 +111,7 @@
 | تم تاریک/توکن مشترک | `data-theme` + `tokens.css` | ✅ |
 | PWA manifest / service worker | نصب آفلاین | ❌ (`docs/ACCEPTANCE.md` §4) |
 
-## CI workflow — `test/ci.test.mjs` (10 tests, repo-level)
+## CI workflow — `test/ci.test.mjs` (12 tests, repo-level)
 
 | موضوع | انتظار | چرا |
 |---|---|---|
@@ -157,7 +157,7 @@
 | Load | اتصال هم‌زمان ۱۰۰ client به `/v1/events` | production | ⏳ |
 
 > جزئیات محدودیت محیط در `docs/BLOCKERS.md` و ADRها (`docs/adr/`) ثبت شده است.
-"> آمار نهایی Phase 6: **۱۰۳ تست پاس، ۰ شکست** (شامل ۱۰ تست خودِ workflow در `test/ci.test.mjs`)
+"> آمار نهایی Phase 6: **۱۰۵ تست پاس، ۰ شکست** (شامل ۱۲ تست خودِ workflow در `test/ci.test.mjs`)
 > (contracts 4 · transcript-engine 3 · export 2 · ai-adapters 14 · api 22 · web 12 ·
 > desktop 20 · android 16) با `npm test`، `npm run build` و `npm run typecheck` (هر دو exit 0)،
 > `npm run check:native`، `npm run models:report` و `npm audit` → **۰ آسیب‌پذیری**.
