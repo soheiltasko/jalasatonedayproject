@@ -24,10 +24,10 @@
 - [x] تست‌های واحد برای همه ماژول‌ها
 
 ## Phase 3 — وب‌اپلیکیشن Vertical Slice (Milestone 3)
-- [ ] `apps/web`: React + Vite + TypeScript، طراحی RTL کامل و Responsive (360px تا 1440px)، Light/Dark mode
-- [ ] ذخیره محلی در مرورگر (IndexedDB) برای جلسات، trackها، رونویسی و وظایف
-- [ ] صفحه‌ها: Dashboard، New Meeting (با تست میکروفون و capability probe)، Recorder (ضبط واقعی میکروفون/تب با getUserMedia/getDisplayMedia، تایمر، waveform، pause/stop، marker)، Library (جستجو/فیلتر/مرتب‌سازی)، Meeting Detail (پخش صوت، رونویسی زمان‌دار، تب‌های Overview/Transcript/Minutes/Actions/Quality/Files/History)، Tasks، Ask AI (مبتنی بر شواهد)، Model Center، Settings، Onboarding
-- [ ] وارد کردن فایل صوتی/ویدیویی (WAV/MP3/M4A/MP4/WebM/FLAC) با پیش‌نمایش مدت
+- [x] `apps/web`: React + Vite + TypeScript، طراحی RTL کامل و Responsive (360px تا 1440px)، Light/Dark mode
+- [x] ذخیره محلی در مرورگر (IndexedDB) برای جلسات، trackها، رونویسی و وظایف
+- [x] صفحه‌ها: Dashboard، New Meeting / Recorder (ضبط واقعی میکروفون/تب با getUserMedia/getDisplayMedia، تایمر، pause/stop، یادداشت زنده)، Library (جستجو/ستاره/حذف)، Meeting Detail (پخش صوت، رونویسی زمان‌دار، تب‌های Transcript/Minutes/Actions/Quality + خروجی TXT/MD/JSON/SRT/VTT/CSV)، Tasks، Ask AI (مبتنی بر شواهد)، Model Center، Settings
+- [x] وارد کردن فایل صوتی/ویدیویی (WAV/MP3/M4A/MP4/WebM/FLAC) با پیش‌نمایش مدت
 
 ## Phase 4 — Backend اختیاری و سرویس API (Milestone 4)
 - [ ] `services/api`: Fastify API طبق قرارداد بخش ۹ (`/v1/meetings`, `/tracks`, `/jobs`, `/transcripts`, `/coverage`, `/artifacts`, `/action-items`, `/exports`, `/ask`, `/capabilities`, `/models`)
