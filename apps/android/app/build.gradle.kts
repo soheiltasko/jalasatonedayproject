@@ -37,15 +37,16 @@ android {
         }
     }
 
-    // The native bridge is compiled only when third_party/whisper is checked out
-    // (docs/BUILD-ANDROID.md). Without it the app still records and syncs; local STT
-    // reports "engine unavailable" instead of failing silently.
-    val bridge = file("src/main/cpp/CMakeLists.txt")
-    if (bridge.exists()) {
+    // The native STT bridge is opt-in: CI builds the pure-Kotlin app (unit tests + APK)
+    // without needing an NDK, and `WhisperNative.available()` returns false so local STT
+    // reports "engine unavailable" instead of crashing (docs/BUILD-ANDROID.md §4).
+    // Enable locally with:  MI_ANDROID_NATIVE=1 ./gradlew :app:assembleDebug
+    if (providers.environmentVariable("MI_ANDROID_NATIVE").orNull == "1") {
         externalNativeBuild {
             cmake {
-                file = bridge
-                version = "3.22.1"
+                // AGP's CmakeOptions property is `path`, not `file` - assigning `file = ...`
+                // does not compile ("Function invocation 'file(...)' expected").
+                path = file("src/main/cpp/CMakeLists.txt")
             }
         }
     }

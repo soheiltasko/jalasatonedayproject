@@ -199,6 +199,15 @@ test('backup rules keep meeting data on the device', () => {
   }
 });
 
+test('native build is opt-in and the gradle DSL is real (CI has no NDK requirement)', () => {
+  const gradle = read('app/build.gradle.kts');
+  // regression: CI run 52372139548 failed configuration on `file = bridge` inside cmake {}
+  assert.doesNotMatch(gradle, /^\s*file\s*=/m, 'cmake block has no `file =` property');
+  assert.match(gradle, /path = file\("src\/main\/cpp\/CMakeLists\.txt"\)/, 'AGP CmakeOptions uses `path`');
+  assert.match(gradle, /providers\.environmentVariable\("MI_ANDROID_NATIVE"\)\.orNull == "1"/, 'native bridge must be opt-in');
+  assert.match(gradle, /externalNativeBuild\s*\{\s*cmake\s*\{/, 'externalNativeBuild.cmake shape');
+});
+
 test('local stt is opt-in and honestly reported', () => {
   const stt = kt('stt', 'WhisperNative.kt');
   assert.match(stt, /System\.loadLibrary\("meetingintel_whisper"\)/);
@@ -206,6 +215,7 @@ test('local stt is opt-in and honestly reported', () => {
   assert.match(stt, /licenseIsAutoDownloadable/);
   assert.match(stt, /isVerified\(\)/, 'model hash must match before use');
   assert.match(stt, /SttResult\.Unavailable/);
+  assert.match(stt, /runCatching \{ ensureLibrary\(\); nativeAvailable\(\) \}\.getOrDefault\(false\)/, 'a missing .so must mean unavailable, not a crash');
   assert.match(stt, /CONFIDENCE_REVIEW_THRESHOLD = 0\.7/);
   const cmake = read('app/src/main/cpp/CMakeLists.txt');
   assert.match(cmake, /MI_HAS_WHISPER/, 'the engine is compiled only when whisper.cpp is present');

@@ -57,10 +57,15 @@
     کوفیه‌های OS مسئول‌اند. کلید provider هم در vault in-memory (API) و config (دسکتاپ)
     می‌ماند؛ اتصال به Windows Credential Manager / Android Keystore هنوز پیاده نشده است
     (بخش ۱۳ سند مادر آن را خواسته).
-16. **CI/CD اجرا نشده:** فایل [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) نوشته
-    و commit شده (۳ job: Node، Windows cargo، Android gradle) اما **هیچ‌گاه روی runner اجرا نشده**؛ هیچ artifact امضا نشده،
-    SBOM تولید نشده، release notes نوشته نشده و installer/APK ساخته نشده است. آنچه اینجا
-    اجرا شد: build، typecheck، ۱۰۵ تست Node، `check:native`، `npm audit` و secret scan.
+16. **CI فقط بخشی سبز است:** در [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+    job نود روی runner واقعی (`ubuntu-latest`, run 52372139548) **سبز** شد: `npm ci` → build →
+    typecheck → ۱۰۷ تست → `check:native` → openapi snapshot diff → `models:report` → `npm audit`.
+    دو job دیگر اجرا شدند و شکستند: اندروید به‌خاطر `file = bridge` در `build.gradle.kts:47`
+    (خصوصیت معتبر AGP `path` است) که رفع شد و بیلد native هم اختیاری گردید
+    (`MI_ANDROID_NATIVE=1`)؛ ویندوز با exit 101 داخل `cargo test --lib` — یعنی اولین کامپایل
+    واقعی ۴٬۲۳۹ خط Rust خطا دارد و لاگ runner از این محیط قابل‌خواندن نیست، لذا
+    `scripts/ci-report.sh` افزوده شد تا خطاهای rustc/gradle را به‌صورت annotation منتشر کند.
+    هیچ artifact امضا نشده، SBOM تولید نشده، release notes نوشته نشده و installer/APK ساخته نشده است.
 17. **دستگاه dev با `--host 0.0.0.0` بالا می‌آید** (برای preview sandbox). این حالت فقط روی
     شبکه مورداعتماد مجاز است؛ آسیب‌پذیری بحرانی Vite که این مسیر را خطرناک می‌کرد با ارتقا به
     `vite@6.4.6` برطرف شد (`npm audit` → ۰). برای محیط کاربر نهایی، `npm run build` و سرو

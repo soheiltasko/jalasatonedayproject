@@ -50,7 +50,15 @@ npm run test  --workspace @meeting-intel/android   # node --test test/*.test.mjs
 
 ## ۴. موتور STT محلی (اختیاری)
 
+پیش‌فرض build **بدون NDK** است: بلوک `externalNativeBuild` در `app/build.gradle.kts` فقط وقتی
+فعال می‌شود که `MI_ANDROID_NATIVE=1` ست شده باشد. در حالت پیش‌فرض `WhisperNative.available()`
+برابر `false` است (`runCatching { ensureLibrary(); nativeAvailable() }.getOrDefault(false)`) و
+رابط، «موتور در دسترس نیست» را نشان می‌دهد — نه crash. (این گیت در چرخهٔ CI #2 اضافه شد؛
+`gradle` روی runner اخطار می‌داد و NDK هم لازم داشت.)
+
 ```bash
+# فعال‌سازی بیلد native:
+export MI_ANDROID_NATIVE=1
 git clone --depth 1 https://github.com/ggml-org/whisper.cpp \
   apps/android/app/src/main/cpp/whisper
 # مدل را روی دستگاه بگذارید (از before download در Settings):

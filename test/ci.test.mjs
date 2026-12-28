@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load as yamlLoad } from 'js-yaml';
@@ -170,12 +172,41 @@ test('android job installs a gradle distribution (runner images have none, wrapp
   assert.ok(runs.some((r) => /gradle :app:testDebugUnitTest/.test(r)), 'kotlin unit tests must run');
 });
 
-test('cargo and gradle failures are surfaced as annotations (runner logs are unreadable here)', () => {
+test('cargo and gradle failures are surfaced through ci-report.sh, and the exit code survives', () => {
   for (const job of ['desktop', 'android']) {
     const runs = wf.jobs[job].steps.map((s) => String(s.run ?? '')).join('\n');
-    assert.match(runs, /set -o pipefail/, `${job}: pipe to tee must not swallow the exit code`);
-    assert.match(runs, /::error::/, `${job}: compiler errors must be emitted as ::error:: annotations`);
+    assert.match(runs, /scripts\/ci-report\.sh/, `${job}: must annotate compiler diagnostics (runner logs are not fetchable from here)`);
+    assert.match(runs, /status=\$\?/, `${job}: must capture the tool exit code before annotating`);
+    assert.match(runs, /exit \$status/, `${job}: must fail the step with the tool exit code`);
+    assert.ok(/> ?\/tmp\//.test(runs), `${job}: must write the tool output to a log file`);
   }
+  // rustc colours its diagnostics; a naive `grep '^error'` matched nothing in run 52372139548.
+  assert.match(wf.jobs.desktop.steps.map((s) => String(s.run ?? '')).join('\n'), /--color never/);
+  assert.match(wf.jobs.android.steps.map((s) => String(s.run ?? '')).join('\n'), /--console=plain/);
+});
+
+test('scripts/ci-report.sh turns ANSI compiler output into safe annotations', () => {
+  const script = readFileSync(path.join(ROOT, 'scripts/ci-report.sh'), 'utf8');
+  assert.match(script, /^#!\/usr\/bin\/env bash/, 'needs a bash shebang (also runs under Git Bash on Windows)');
+  assert.ok(script.includes('x1b'), 'must strip ANSI colour escapes');
+  assert.ok(script.includes('sub(/^:+/,"",line)'), 'must neutralise a leading :: so logs cannot forge workflow commands');
+  const log = path.join(tmpdir(), `ci-report-${process.pid}.log`);
+  writeFileSync(log, [
+    'warning: unused import',
+    '\u001b[1m\u001b[38;5;9merror[E0432]\u001b[0m: unresolved import `windows::Win32::X`',
+    '  --> src\\audio\\wasapi.rs:120:9',
+    '::error::forged-command-should-not-survive',
+    'error: aborting due to 7 previous errors',
+    'test result: FAILED. 37 passed; 7 failed',
+  ].join('\n'));
+  const out = execFileSync('bash', [path.join(ROOT, 'scripts/ci-report.sh'), 'cargo', log, '^error'], { encoding: 'utf8' });
+  const lines = out.split('\n').filter(Boolean);
+  assert.ok(lines.some((l) => l.startsWith('::error::cargo|') && l.includes('E0432')), 'rustc error must become an annotation');
+  assert.ok(lines.some((l) => l.includes('windows::Win32::X')), 'colons inside the message must survive');
+  assert.ok(!/^::error::forged/m.test(out), 'a leading :: in the log must not be emitted verbatim');
+  assert.ok(lines.some((l) => l.includes('test result: FAILED')), 'the summary line must be reported');
+  assert.ok(lines.some((l) => l.startsWith('::notice::cargo tail|')), 'a log tail must always be reported');
+  rmSync(log);
 });
 
 test('root build/typecheck/test scripts are topological, not alphabetical', () => {
