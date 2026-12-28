@@ -666,7 +666,10 @@ mod tests {
             packets.push(mock.drain().unwrap().unwrap());
         }
         let produced = drain_packets(&state, &packets).unwrap();
-        assert!(produced.len() >= 7, "120 x 16 ms = 1.92 s -> chunks: {produced:?}");
+        // Section 6.2 clamps chunk_seconds(1) up to the 5 s floor, so 120 mock packets
+        // of 1000 frames (120 000 frames = 7.5 s) close exactly one chunk; the
+        // remaining 40 000 frames stay buffered until finalize (stop_capture test).
+        assert_eq!(produced, vec![0], "chunks: {produced:?}");
         let conn = state.db.lock().unwrap();
         let rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM audio_chunk", [], |r| r.get(0))

@@ -334,3 +334,19 @@ test('rust model literals match the contract mirrors field for field', () => {
     assert.ok(!body.includes('installed_at'), `${file}: ModelManifest has no installed_at (that is a DB column)`);
   }
 });
+
+test('pipeline test fixtures match the frame width they claim', () => {
+  // CI run 52379999236: the helper built f32 payloads while ChunkAssembler was created with
+  // bytes_per_frame = 2, so every sample count was doubled and three "boundary" tests were
+  // asserting a fiction instead of the Section 6.2 5-second rule.
+  const pipeline = readRs('pipeline.rs');
+  const from = pipeline.indexOf('fn packet(seq: u64');
+  assert.ok(from >= 0, 'the pipeline test helper must exist');
+  const helper = pipeline.slice(from, pipeline.indexOf('clipped: false,', from));
+  assert.ok(helper.length > 80, 'the helper slice looks wrong');
+  assert.match(helper, /as i16;/, 'test packets must carry s16 frames when bytes_per_frame = 2');
+  assert.doesNotMatch(helper, /&value\.to_le_bytes\(\)/, 'raw f32 payload under a 2-byte assembler doubles the sample count');
+  // the plan's floor must stay enforced in code, not be worked around in tests
+  assert.match(pipeline, /chunk_seconds\.max\(5\)/, 'Section 6.2: never below 5 s');
+  assert.match(pipeline, /chunk_seconds\.max\(5\)[\s\S]*?frames_per_chunk/, 'the clamp feeds frames_per_chunk');
+});

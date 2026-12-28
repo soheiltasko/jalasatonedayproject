@@ -18,7 +18,7 @@
 | `npm install` | ok | npm workspaces, no pnpm |
 | `npm run build` | **exit 0** | 9 workspaces: contracts · design-tokens · transcript-engine · export · ai-adapters · web · desktop (icons + `vite build`) · android (`verify-project.mjs`) · api |
 | `npm run typecheck` | **exit 0** | TypeScript strict across all workspaces |
-| `npm test` | **116 pass / 0 fail** | breakdown below |
+| `npm test` | **117 pass / 0 fail** | breakdown below |
 | `npm run check:native` | ok | 12 Rust + 16 Kotlin files structurally balanced, no `todo!`/merge markers |
 | `npm run openapi` | ok | 36 paths / 66 operations → `docs/openapi.json` |
 | `npm run models:report` | ok | 4 manifests, **all `BLOCKED:hash_unverified`** (no measured checksum exists here) |
@@ -50,7 +50,8 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | 52376074687 | success | failure: 6 kotlinc errors (`it.length`, `Thread(name = …)`, 3× `break` in inline lambdas) | failure: 34 rustc errors — 27× E0753 (`//!` after items in 7 modules), 5× E0507 (moving out of a `MutexGuard`), 2× E0382 | all fixed; the guard tests for these classes (E0753/E0507 + Kotlin DSL) are in `apps/desktop/test/native-sources.test.mjs` / `android-contract.test.mjs`, so they cannot come back silently |
 | 52377379316 | success | failure: 1 kotlinc error (`byteArrayOf(0xFF)` needs `.toByte()`) — fixed | failure: 19 errors — WASAPI `windows`-crate bindings (13) + real logic errors in capture/queue/stt/companion (6) | the 6 logic errors are fixed and guarded; the 13 WASAPI binding errors are **isolated behind an opt-in `wasapi` cargo feature** (windows crate now optional) and listed line-by-line in `docs/BUILD-DESKTOP.md` §5.1 — CI now compiles and runs the platform-independent core instead of failing on unverifiable hardware code |
 | 52378618539 | success | **SUCCESS — 21 Kotlin tests executed on a real AGP 8.5.2 / Kotlin 2.0.20 toolchain, `:app:assembleDebug` produced an APK** | failure: crate compiled, then `test result: FAILED. 30 passed; 15 failed` — the first real run of the Rust suite | three root causes, all fixed: `sync_all()` on a read-only handle (ERROR_ACCESS_DENIED on Windows), the `wasapi` gate leaving tests without a backend (now a `cfg(test)` seam), and 6 wrong expectations in my own tests |
-| next | — | — | — | pending: a green Windows job (45 cargo tests) |
+| 52379999236 | success | **success again** | failure: `test result: FAILED. 41 passed; 4 failed` | the 4 remaining failures were **my test fixtures lying**: the pipeline helper built f32 payloads while `ChunkAssembler` was created with `bytes_per_frame = 2`, doubling every sample count (and the e2e assertion ignored the 5 s clamp). Fixed in the fixture, with a new guard test asserting the helper's frame width and that `chunk_seconds.max(5)` stays enforced in code |
+| next | — | — | — | pending: a green Windows job (45 cargo tests, 41 already passing) |
 
 ### Test breakdown (`npm test`)
 
@@ -70,7 +71,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 
 | suite | count | executed where | result |
 |---|---|---|---|
-| Rust `cargo test --lib` (desktop) | 45 | windows-latest, run 52378618539 | 30 pass / 15 fail; all 15 root-caused and fixed, next run decides |
+| Rust `cargo test --lib` (desktop) | 45 | windows-latest, runs 52378618539 → 52379999236 | 30 → **41 pass / 4 fail**; the last 4 were fixture bugs, fixed |
 | Kotlin JUnit (android) | 21 | ubuntu-latest, run 52378618539 | **PASSED — green job + debug APK artifact** |
 | WASAPI backend | 0 | never | quarantined behind `--features wasapi`; 13 binding errors listed in `docs/BUILD-DESKTOP.md` §5.1 |
 
@@ -91,7 +92,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
 | Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ◐ | CI now compiles and unit-tests on windows-latest and with a real Android toolchain; still missing physical handsets, real audio devices and the browser matrix |
-| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | **Node job verified green on a real GitHub runner** (run 52372139548): `npm ci` from the committed lockfile → `npm run build` → `npm run typecheck` → 116 tests → `check:native` → `openapi` snapshot diff → `models:report` → `npm audit --audit-level=high`. Android + Windows jobs executed and failed on real code bugs (see the CI cycles table). **Signing / SBOM / release notes: not produced** |
+| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | **Node job verified green on a real GitHub runner** (run 52372139548): `npm ci` from the committed lockfile → `npm run build` → `npm run typecheck` → 117 tests → `check:native` → `openapi` snapshot diff → `models:report` → `npm audit --audit-level=high`. Android + Windows jobs executed and failed on real code bugs (see the CI cycles table). **Signing / SBOM / release notes: not produced** |
 | Benchmark report (§13 WER/DER/RTF/RAM, §11 3-hour stress) | ⏳ | procedure + recording tables in [docs/BENCHMARKS.md](BENCHMARKS.md); every row is `unmeasured`. No numbers were invented |
 | User guide (fa + en) | ✅ | [docs/USER-GUIDE.md](USER-GUIDE.md) — five golden paths, troubleshooting table, operator reference |
 
@@ -134,7 +135,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 
 - **Software scope:** complete for the local-first core (capture pipeline, durable queues,
   coverage ledger, evidence-backed minutes, exports, companion API, desktop + Android clients)
-  with **116 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
+  with **117 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
   a documented, consented design.
 - **Product acceptance:** **cannot** be declared yet. §13 requires measured quality on real
   audio and real devices; §14 requires signed installers and a benchmark report. Those
@@ -145,7 +146,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 
 ```bash
 npm install
-npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 116 pass
+npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 117 pass
 npm run check:native                              # 12 Rust + 16 Kotlin files
 npm run models:report                             # installable 0 until hashes are measured
 npm audit                                         # 0 vulnerabilities

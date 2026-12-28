@@ -293,10 +293,15 @@ mod tests {
     use super::*;
     use crate::audio::CapturedPacket;
 
+    /// The assemblers under test are created with `bytes_per_frame = 2`, so the packets
+    /// must carry s16le frames. (They were built as f32 while being counted as 2 bytes per
+    /// frame, which doubled every sample count and made the chunk-boundary tests lie -
+    /// CI run 52379999236.)
     fn packet(seq: u64, start: u64, frames: u64, value: f32) -> CapturedPacket {
         let mut bytes = Vec::new();
+        let sample = (value.clamp(-1.0, 1.0) * 32767.0).round() as i16;
         for _ in 0..frames {
-            bytes.extend_from_slice(&value.to_le_bytes());
+            bytes.extend_from_slice(&sample.to_le_bytes());
         }
         CapturedPacket {
             seq,
@@ -345,11 +350,15 @@ mod tests {
     fn dropped_packet_becomes_a_capture_gap_not_silence() {
         let mut assembler = ChunkAssembler::new("t2", settings(1), 2);
         assembler.push(&packet(0, 0, 16_000, 0.2));
-        // packet seq 1 never arrives (endpoint hiccup); the chunk only closes at 5 s
-        for seq in 2..6u64 {
-            assembler.push(&packet(seq, seq * 16_000, 16_000, 0.2));
+        // packet seq 1 never arrives (endpoint hiccup)
+        let mut closed = None;
+        for seq in 2..8u64 {
+            if let Some(chunk) = assembler.push(&packet(seq, seq * 16_000, 16_000, 0.2)) {
+                closed = Some(chunk);
+                break;
+            }
         }
-        let chunk = assembler.flush().expect("chunk closes");
+        let chunk = closed.expect("chunk closes at the 5 s floor");
         assert_eq!(chunk.skipped_seqs, vec![1]);
         let spans = assembler.gap_spans();
         // gaps are drained when the chunk closes, but the chunk carries them

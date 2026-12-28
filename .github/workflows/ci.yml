@@ -48,7 +48,7 @@ jobs:
         run: npm run build
       - name: Typecheck (strict)
         run: npm run typecheck
-      - name: Unit + integration + source-contract tests (116)
+      - name: Unit + integration + source-contract tests (117)
         run: npm test
       - name: Native source structure (Rust + Kotlin)
         run: npm run check:native
