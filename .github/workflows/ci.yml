@@ -48,7 +48,7 @@ jobs:
         run: npm run build
       - name: Typecheck (strict)
         run: npm run typecheck
-      - name: Unit + integration + source-contract tests (112)
+      - name: Unit + integration + source-contract tests (114)
         run: npm test
       - name: Native source structure (Rust + Kotlin)
         run: npm run check:native
@@ -88,6 +88,11 @@ jobs:
       # root install: npm workspaces need the full lockfile, not a single workspace
       - name: Install
         run: npm ci --no-audit --no-fund
+      # src-tauri/icons/ is gitignored (placeholders are generated), but tauri-build reads
+      # bundle.icon from it during build.rs -> run 52375398321 failed with
+      # "resource path `icons\icon.ico` doesn't exist".
+      - name: Generate placeholder Tauri icons
+        run: npm run icons -w @meeting-intel/desktop
       - name: "cargo test --lib (44 tests: queue, journal, pipeline, db, companion, capture)"
         working-directory: apps/desktop/src-tauri
         env:

@@ -168,7 +168,7 @@
 | Load | اتصال هم‌زمان ۱۰۰ client به `/v1/events` | production | ⏳ |
 
 > جزئیات محدودیت محیط در `docs/BLOCKERS.md` و ADRها (`docs/adr/`) ثبت شده است.
-"> آمار نهایی Phase 6: **۱۱۲ تست پاس، ۰ شکست** (شامل ۱۲ تست خودِ workflow در `test/ci.test.mjs`)
+"> آمار نهایی Phase 6: **۱۱۴ تست پاس، ۰ شکست** (شامل ۱۲ تست خودِ workflow در `test/ci.test.mjs`)
 > (contracts 4 · transcript-engine 3 · export 2 · ai-adapters 14 · api 22 · web 12 ·
 > desktop 20 · android 16) با `npm test`، `npm run build` و `npm run typecheck` (هر دو exit 0)،
 > `npm run check:native`، `npm run models:report` و `npm audit` → **۰ آسیب‌پذیری**.

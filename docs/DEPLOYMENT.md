@@ -11,7 +11,7 @@ node -v        # >= 20 (تست‌شده با 22.22)
 npm -v         # >= 10
 npm install    # npm workspaces؛ pnpm/yarn لازم نیست
 npm run build  # exit 0 — همه پکیج‌ها + UIها
-npm test       # 112 test pass
+npm test       # 114 test pass
 ```
 
 ---

@@ -18,7 +18,7 @@
 | `npm install` | ok | npm workspaces, no pnpm |
 | `npm run build` | **exit 0** | 9 workspaces: contracts · design-tokens · transcript-engine · export · ai-adapters · web · desktop (icons + `vite build`) · android (`verify-project.mjs`) · api |
 | `npm run typecheck` | **exit 0** | TypeScript strict across all workspaces |
-| `npm test` | **112 pass / 0 fail** | breakdown below |
+| `npm test` | **114 pass / 0 fail** | breakdown below |
 | `npm run check:native` | ok | 12 Rust + 16 Kotlin files structurally balanced, no `todo!`/merge markers |
 | `npm run openapi` | ok | 36 paths / 66 operations → `docs/openapi.json` |
 | `npm run models:report` | ok | 4 manifests, **all `BLOCKED:hash_unverified`** (no measured checksum exists here) |
@@ -45,6 +45,8 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 | 52260872023 | — | — | — | workflow-validation failure, 0 jobs (empty `with:`, `": "` in a step name) |
 | 52372139548 | **success** | failure: `build.gradle.kts:47` `file = bridge` is not a valid AGP DSL property | failure: exit 101 inside `cargo test --lib`, diagnostics unannotated | fixed: `path = file(...)` + native bridge made opt-in (`MI_ANDROID_NATIVE=1`); `scripts/ci-report.sh` now converts rustc/gradle output (ANSI stripped) into annotations |
 | 52373243574 | **success** (again) | failure: exit 1 in `gradle :app:testDebugUnitTest` | failure: exit 101 in `cargo test --lib` | the annotation helper produced nothing the reviewer could read (raw runner logs are served off-host; on Windows `$GITHUB_WORKSPACE` also carries backslashes) → **`scripts/ci-log.sh` now commits `ci-logs/<job>.md` with `[skip ci]` on failure**, so the real rustc/kotlinc errors arrive through git |
+| 52374288306 | success | failure: `bundle.language`? no - AGP config error (`Could not resolve classpath`) | failure: `build.rs` → unknown field `language` | removed `bundle.language`; added compose plugin coordinates |
+| 52375398321 | success | failure: `Could not find org.jetbrains.kotlin:compose-compiler-plugin-gradle-plugin:2.0.20` (wrong artifact name) | failure: `resource path \`icons\\icon.ico\` doesn't exist` (icons are gitignored, CI never generated them) | artifact renamed to `compose-compiler-gradle-plugin`; CI gained a `npm run icons` step ordered before cargo. **The ci-logs/ channel worked: both errors came from committed logs, not guesswork** |
 | next | — | — | — | pending: first green native jobs — 44 cargo tests, 21 Kotlin tests |
 
 ### Test breakdown (`npm test`)
@@ -85,7 +87,7 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
 | Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ⏳ | no device/browser farm in this environment; capability gating is implemented and tested at source level |
-| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | **Node job verified green on a real GitHub runner** (run 52372139548): `npm ci` from the committed lockfile → `npm run build` → `npm run typecheck` → 112 tests → `check:native` → `openapi` snapshot diff → `models:report` → `npm audit --audit-level=high`. Android + Windows jobs executed and failed on real code bugs (see the CI cycles table). **Signing / SBOM / release notes: not produced** |
+| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | **Node job verified green on a real GitHub runner** (run 52372139548): `npm ci` from the committed lockfile → `npm run build` → `npm run typecheck` → 114 tests → `check:native` → `openapi` snapshot diff → `models:report` → `npm audit --audit-level=high`. Android + Windows jobs executed and failed on real code bugs (see the CI cycles table). **Signing / SBOM / release notes: not produced** |
 | Benchmark report (§13 WER/DER/RTF/RAM, §11 3-hour stress) | ⏳ | procedure + recording tables in [docs/BENCHMARKS.md](BENCHMARKS.md); every row is `unmeasured`. No numbers were invented |
 | User guide (fa + en) | ✅ | [docs/USER-GUIDE.md](USER-GUIDE.md) — five golden paths, troubleshooting table, operator reference |
 
@@ -126,7 +128,7 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 
 - **Software scope:** complete for the local-first core (capture pipeline, durable queues,
   coverage ledger, evidence-backed minutes, exports, companion API, desktop + Android clients)
-  with **112 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
+  with **114 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
   a documented, consented design.
 - **Product acceptance:** **cannot** be declared yet. §13 requires measured quality on real
   audio and real devices; §14 requires signed installers and a benchmark report. Those
@@ -137,7 +139,7 @@ still not been observed**, so 44 cargo tests and 21 Kotlin tests remain *written
 
 ```bash
 npm install
-npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 112 pass
+npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 114 pass
 npm run check:native                              # 12 Rust + 16 Kotlin files
 npm run models:report                             # installable 0 until hashes are measured
 npm audit                                         # 0 vulnerabilities

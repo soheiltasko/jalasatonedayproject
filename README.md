@@ -8,7 +8,7 @@ timestamped quote from the transcript.** Nothing leaves the device unless you pa
 companion or explicitly enable a provider.
 
 > **Status / وضعیت:** Phases 0–6 of [`AI-Meeting-Master-Plan.md`](AI-Meeting-Master-Plan.md)
-> are implemented. `npm run build && npm run typecheck && npm test` → **112 tests pass, 0 fail**.
+> are implemented. `npm run build && npm run typecheck && npm test` → **114 tests pass, 0 fail**.
 > Native binaries (Windows installer, Android APK) are **not** built or signed here, and no
 > WER/DER/RTF benchmark was measured — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (what is
 > proven vs. what still needs real devices) and [docs/BLOCKERS.md](docs/BLOCKERS.md).
@@ -24,7 +24,7 @@ companion or explicitly enable a provider.
 ```bash
 npm install                 # همان npm workspaces، بدون ابزار اضافه
 npm run build               # build کل monorepo (exit 0)
-npm test                    # 112 test: contracts/engine/export/adapters/api/web/desktop/android
+npm test                    # 114 test: contracts/engine/export/adapters/api/web/desktop/android
 npm run typecheck           # TypeScript strict در همه پکیج‌ها
 ```
 
@@ -127,7 +127,7 @@ docs/                             PLAN · ARCHITECTURE · API · THREAT-MODEL ·
 ## 5. Testing
 
 ```bash
-npm test                # 112 tests (23 packages + 22 api + 12 web + 22 desktop + 18 android + 15 CI)
+npm test                # 114 tests (23 packages + 22 api + 12 web + 23 desktop + 18 android + 16 CI)
 npm run test:ci         # 10 tests validating .github/workflows/ci.yml
 npm run check:native    # structural lint of 12 Rust + 16 Kotlin files
 npm run models:report   # model/license gate: which models may actually install

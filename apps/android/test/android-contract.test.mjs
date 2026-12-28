@@ -206,7 +206,13 @@ test('compose compiler plugin is applied because kotlin 2.0 requires it', () => 
   // CI run 52374288306: "Starting in Kotlin 2.0, the Compose Compiler Gradle plugin is
   // required when compose is enabled" - the plugin must be applied, not implied by AGP.
   assert.match(app, /id\("org\.jetbrains\.kotlin\.plugin\.compose"\)/, 'compose compiler plugin must be applied');
-  assert.match(root, /classpath\("org\.jetbrains\.kotlin:compose-compiler-plugin-gradle-plugin:2\.0\.20"\)/, 'plugin must be on the buildscript classpath at the Kotlin version');
+  // artifact is `compose-compiler-gradle-plugin`; CI run 52375398321 proved the longer
+  // name does not exist in google()/mavenCentral() ("Could not find ...").
+  assert.match(root, /classpath\("org\.jetbrains\.kotlin:compose-compiler-gradle-plugin:2\.0\.20"\)/, 'plugin must be on the buildscript classpath at the Kotlin version');
+  assert.doesNotMatch(root, /compose-compiler-plugin-gradle-plugin/, 'no such artifact exists on Maven Central');
+  const version = /classpath\("org\.jetbrains\.kotlin:kotlin-gradle-plugin:([\d.]+)"\)/.exec(root)[1];
+  const composeVersion = /compose-compiler-gradle-plugin:([\d.]+)"/.exec(root)[1];
+  assert.equal(composeVersion, version, 'compose compiler plugin version must equal the Kotlin version');
   assert.doesNotMatch(app, /kotlinCompilerExtensionVersion\s*=/, 'AGP-managed compose compiler version is obsolete with the Kotlin plugin');
 });
 

@@ -265,6 +265,16 @@ test('scripts/ci-log.sh commits a sanitized log and cannot loop CI', () => {
   assert.ok(!out.includes('fatal'), 'push failures must be warnings, not fatal');
 });
 
+test('the desktop job materialises gitignored inputs before cargo runs', () => {
+  const steps = wf.jobs.desktop.steps.map((x) => String(x.name ?? x.uses ?? ''));
+  const icons = steps.findIndex((n) => /Generate placeholder Tauri icons/.test(n));
+  const cargo = steps.findIndex((n) => /cargo test/.test(n));
+  assert.ok(icons >= 0, 'src-tauri/icons/ is gitignored; CI must generate it (run 52375398321)');
+  assert.ok(cargo > icons, 'icons must exist before build.rs reads bundle.icon');
+  const npmIcons = String(wf.jobs.desktop.steps[icons].run);
+  assert.match(npmIcons, /npm run icons -w @meeting-intel\/desktop/);
+});
+
 test('root build/typecheck/test scripts are topological, not alphabetical', () => {
   // Regression for CI run 52370977955: `npm run build --workspaces` built ai-adapters before
   // contracts, so tsc failed with "Cannot find module '@meeting-intel/contracts'".

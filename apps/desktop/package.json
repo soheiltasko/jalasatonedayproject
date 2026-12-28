@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Windows desktop shell (Tauri 2 + Rust): WASAPI capture, durable offline queue, whisper.cpp STT",
   "scripts": {
+    "icons": "node scripts/make-icons.mjs",
     "build": "node scripts/make-icons.mjs && vite build",
     "build:ui": "vite build",
     "dev:ui": "vite",
