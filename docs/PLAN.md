@@ -18,10 +18,10 @@
 - [x] تست‌های واحد برای `packages/contracts` (state transitions، evidence validation، coverage ledger)
 
 ## Phase 2 — موتور رونویسی، Export و آداپترهای AI (Milestone 2)
-- [ ] `packages/transcript-engine`: normalization فارسی (فاصله، نیم‌فاصله، نشانه‌گذاری، اعداد)، overlap stitching، coverage ledger calculator، QA pass برای تشخیص hallucination/gap/repetition
-- [ ] `packages/export`: خروجی TXT، Markdown، JSON versioned، SRT/VTT زمان‌دار، CSV وظایف با جلوگیری از formula injection
-- [ ] `packages/ai-adapters`: رابط‌های STT/LLM/Diarization، مدل‌منیجر (ModelManifest)، آداپتر Mock/Dev با برچسب واضح برای تست و آداپتر OpenAI-compatible اختیاری (بدون فراخوانی پولی بدون تأیید)
-- [ ] تست‌های واحد برای همه ماژول‌ها
+- [x] `packages/transcript-engine`: normalization فارسی (فاصله، نیم‌فاصله، نشانه‌گذاری، اعداد)، overlap stitching، coverage ledger calculator، QA pass برای تشخیص hallucination/gap/repetition
+- [x] `packages/export`: خروجی TXT، Markdown، JSON versioned، SRT/VTT زمان‌دار، CSV وظایف با جلوگیری از formula injection
+- [x] `packages/ai-adapters`: رابط‌های STT/LLM/Diarization، مدل‌منیجر (ModelManifest)، آداپتر Mock/Dev با برچسب واضح برای تست و آداپتر OpenAI-compatible اختیاری (بدون فراخوانی پولی بدون تأیید)
+- [x] تست‌های واحد برای همه ماژول‌ها
 
 ## Phase 3 — وب‌اپلیکیشن Vertical Slice (Milestone 3)
 - [ ] `apps/web`: React + Vite + TypeScript، طراحی RTL کامل و Responsive (360px تا 1440px)، Light/Dark mode
