@@ -17,3 +17,5 @@ coverage/
 *.m4a
 *.webm
 models/
+# ...but the committed brand artwork and the Persian onboarding audio are deliverables.
+!apps/web/public/audio/*.mp3

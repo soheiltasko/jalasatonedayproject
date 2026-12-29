@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -257,4 +257,25 @@ test('kotlin unit tests cover the risky paths', () => {
     assert.match(body, /@Test/, `${file} has no tests`);
     assert.ok((body.match(/@Test/g) || []).length >= 3, `${file} must cover more than the happy path`);
   }
+});
+
+test('the launcher icon set is real brand artwork, not a vector placeholder', () => {
+  // `npm run brand` derives every density from brand/app-icon-master.png; the adaptive XML must
+  // point at those PNGs (a generic vector shipped once and made the app look template-made).
+  const densities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'];
+  for (const density of densities) {
+    for (const name of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
+      const file = `app/src/main/res/mipmap-${density}/${name}`;
+      assert.ok(existsSync(path.join(app, file)), `missing ${file}`);
+      assert.ok(statSync(path.join(app, file)).size > 1024, `${file} is suspiciously small`);
+    }
+  }
+  const adaptive = read('app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml');
+  assert.match(adaptive, /<foreground android:drawable="@mipmap\/ic_launcher_foreground" \/>/);
+  assert.match(adaptive, /<background android:drawable="@color\/ic_launcher_background" \/>/);
+  assert.match(adaptive, /<monochrome/, 'themed icons need a monochrome layer');
+  assert.ok(existsSync(path.join(app, 'app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml')));
+  const manifest = read('app/src/main/AndroidManifest.xml');
+  assert.match(manifest, /android:roundIcon="@mipmap\/ic_launcher_round"/);
+  assert.match(manifest, /android:icon="@mipmap\/ic_launcher"/);
 });

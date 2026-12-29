@@ -15,12 +15,68 @@ export interface MeetingRecord {
   coverageSpans: CoverageSpan[];
   hasAudioBlob: boolean;
   audioMime?: string;
+  /** How the audio was captured, so the minute can state it as fact. */
+  audio?: RecordAudioConfig;
+  /** Human minute fields; exporters never invent these. */
+  minutes?: MinutesDraft;
+}
+
+/** Precise capture configuration — stored per settings and copied onto each meeting record. */
+export interface AudioSetupSettings {
+  deviceId: string;
+  gainDb: number;
+  noiseSuppression: boolean;
+  echoCancellation: boolean;
+  autoGainControl: boolean;
+  limiter: boolean;
+  chunkSeconds: number;
+  silenceDb: number;
+}
+
+export const DEFAULT_AUDIO_SETUP: AudioSetupSettings = {
+  deviceId: '',
+  gainDb: 0,
+  noiseSuppression: true,
+  echoCancellation: true,
+  autoGainControl: false,
+  limiter: true,
+  chunkSeconds: 8,
+  silenceDb: -45,
+};
+
+/** Human-supplied minute fields (the rest of the minute is derived from stored data). */
+export interface MinutesDraft {
+  chair?: string;
+  secretary?: string;
+  location?: string;
+  classification?: 'عمومی' | 'داخلی' | 'محرمانه';
+  summary?: string;
+  decisions?: string[];
+  risks?: string[];
+  agenda?: string[];
+  nextTopic?: string;
+  nextAt?: string;
+}
+
+export interface RecordAudioConfig {
+  source: 'mic' | 'tab' | 'import';
+  device_label?: string;
+  sample_rate?: number | null;
+  channels?: number | null;
+  chunk_seconds?: number | null;
+  gain_db?: number | null;
+  limiter?: boolean;
+  noise_suppression?: boolean;
+  echo_cancellation?: boolean;
+  auto_gain?: boolean;
+  silence_db?: number | null;
 }
 
 export interface AppSettings {
   theme: 'light' | 'dark';
   defaultMode: ProcessingMode;
   timezone: string;
+  audio: AudioSetupSettings;
 }
 
 const STORAGE_KEY = 'meeting-intel:records:v1';
@@ -164,13 +220,27 @@ export function saveRecords(records: MeetingRecord[]): void {
 }
 
 export function loadSettings(): AppSettings {
+  const fallback: AppSettings = {
+    theme: 'light',
+    defaultMode: 'local',
+    timezone: 'Asia/Tehran',
+    audio: { ...DEFAULT_AUDIO_SETUP },
+  };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) return JSON.parse(raw) as AppSettings;
+    if (raw) {
+      // Merge, so a payload stored before the audio section existed still gets defaults.
+      const parsed = JSON.parse(raw) as Partial<AppSettings>;
+      return {
+        ...fallback,
+        ...parsed,
+        audio: { ...DEFAULT_AUDIO_SETUP, ...(parsed.audio ?? {}) },
+      };
+    }
   } catch {
     // ignore
   }
-  return { theme: 'light', defaultMode: 'local', timezone: 'Asia/Tehran' };
+  return fallback;
 }
 
 export function saveSettings(settings: AppSettings): void {

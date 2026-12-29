@@ -6,15 +6,26 @@ import {
   type Meeting,
 } from '@meeting-intel/contracts';
 import {
+  buildMinutesDocument,
   exportActionItemsCsv,
   exportMeetingJson,
+  exportMinutesBundleZip,
+  exportMinutesDocx,
+  exportMinutesHtml,
+  exportMinutesMarkdown,
   exportSrt,
   exportTranscriptMarkdown,
   exportTranscriptTxt,
   exportVtt,
+  MINUTES_TEMPLATE,
+  MINUTES_TEMPLATE_VERSION,
+  type MinutesDocument,
+  type MinutesInput,
 } from '@meeting-intel/export';
+import { computeCoverageSummary } from '@meeting-intel/contracts';
 import { ApiFailure } from '../errors.js';
 import { requirePrincipal } from '../security.js';
+import type { SegmentRecord } from '../store.js';
 import type { RouteCtx } from '../context.js';
 import {
   actionItemSchema,
@@ -24,7 +35,18 @@ import {
   exportCreateSchema,
 } from '../schemas.js';
 
-export const EXPORT_FORMATS = ['txt', 'markdown', 'json', 'srt', 'vtt', 'csv'] as const;
+export const EXPORT_FORMATS = [
+  'txt',
+  'markdown',
+  'json',
+  'srt',
+  'vtt',
+  'csv',
+  'minutes',
+  'html',
+  'docx',
+  'zip',
+] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 function normalizeFormat(input: string): ExportFormat {
@@ -37,6 +59,14 @@ function normalizeFormat(input: string): ExportFormat {
     srt: 'srt',
     vtt: 'vtt',
     csv: 'csv',
+    minutes: 'minutes',
+    minutes_md: 'minutes',
+    minutes_markdown: 'minutes',
+    html: 'html',
+    docx: 'docx',
+    word: 'docx',
+    zip: 'zip',
+    bundle: 'zip',
   };
   const format = map[input.toLowerCase()];
   if (!format) {
@@ -277,7 +307,82 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
 
   // --- exports ------------------------------------------------------------
 
-  function render(meeting: Meeting, format: ExportFormat, redact: boolean): { filename: string; content_type: string; content: string } {
+  /** Collects every stored fact the minute may state, and nothing it may not. */
+  function minutesInput(meeting: Meeting, redact: boolean): MinutesInput {
+    const head = store.headRevision(meeting.id);
+    let segments: SegmentRecord[] = head ? store.segmentsOfRevision(head.id) : [];
+    const speakers = [...store.speakers.values()].filter((speaker) => speaker.meeting_id === meeting.id);
+    let items = [...store.actionItems.values()].filter((item) => item.meeting_id === meeting.id);
+    const participants = [...store.participants.values()].filter((p) => p.meeting_id === meeting.id);
+    const names = participants.map((p) => p.display_name).filter((n) => n.length > 1);
+    if (redact) {
+      const scrub = (text: string): string => names.reduce((acc, name) => acc.split(name).join('[REDACTED]'), text);
+      segments = segments.map((segment) => ({ ...segment, text: scrub(segment.text) }));
+      items = items.map((item) => ({
+        ...item,
+        description: scrub(item.description),
+        owner: item.owner ? '[REDACTED]' : item.owner,
+      }));
+    }
+
+    const artifact = (type: string): unknown =>
+      [...store.artifacts.values()].find((a) => a.meeting_id === meeting.id && a.type === type)?.content;
+    const asStrings = (value: unknown): string[] => {
+      if (Array.isArray(value)) {
+        return value
+          .map((entry) =>
+            typeof entry === 'string' ? entry : ((entry as { text?: string; item?: string })?.text ?? (entry as { item?: string })?.item ?? ''),
+          )
+          .filter((entry) => entry.length > 0);
+      }
+      return [];
+    };
+    const summaryArtifact = artifact('executive_summary') as { text?: string; summary?: string } | undefined;
+    const decisionsArtifact = artifact('decisions');
+    const risksArtifact = artifact('risks');
+    const agendaArtifact = artifact('next_agenda');
+    const trackIds = [...store.tracks.values()].filter((track) => track.meeting_id === meeting.id).map((track) => track.id);
+    const spans = trackIds.flatMap((trackId) => store.coverage.get(trackId) ?? []);
+    const coverage = computeCoverageSummary(spans, store.totalMeetingDurationMs(meeting.id));
+    const track = [...store.tracks.values()].find((t) => t.meeting_id === meeting.id);
+
+    return {
+      meeting: redact ? { ...meeting, title: meeting.title } : meeting,
+      participants,
+      speakers,
+      segments,
+      actionItems: items,
+      summary: summaryArtifact?.text ?? summaryArtifact?.summary ?? null,
+      keyPoints: asStrings(agendaArtifact),
+      decisions: (Array.isArray(decisionsArtifact) ? (decisionsArtifact as MinutesInput['decisions']) : undefined) ?? undefined,
+      risks: asStrings(risksArtifact),
+      audio: {
+        // The stored track describes the capture, not a marketing name: source + codec.
+        device: track ? `${track.source} · ${track.codec}` : null,
+        sample_rate: track?.sample_rate ?? null,
+        channels: track?.channels ?? null,
+        coverage_ratio: coverage.coverage_ratio,
+        silent_ms: coverage.silence_verified_ms,
+        clipped_packets: null,
+        gaps: trackIds
+          .flatMap((trackId) => store.coverage.get(trackId) ?? [])
+          .filter((span) => span.status === 'capture_gap')
+          .map((span) => ({ start_ms: span.start_ms, end_ms: span.end_ms, reason: span.reason })),
+        model: head?.model_id ?? null,
+      },
+      attachments: ['minutes.md', 'minutes.html', 'minutes.docx', 'transcript.txt', 'actions.csv', 'manifest.json'],
+    };
+  }
+
+  function minutesFor(meeting: Meeting, redact: boolean): MinutesDocument {
+    return buildMinutesDocument(minutesInput(meeting, redact));
+  }
+
+  function render(
+    meeting: Meeting,
+    format: ExportFormat,
+    redact: boolean,
+  ): { filename: string; content_type: string; content: string | Uint8Array } {
     const head = store.headRevision(meeting.id);
     let segments = head ? store.segmentsOfRevision(head.id) : [];
     const speakers = [...store.speakers.values()].filter((s) => s.meeting_id === meeting.id);
@@ -324,8 +429,61 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
           content_type: 'text/csv; charset=utf-8',
           content: exportActionItemsCsv(items),
         };
+      case 'minutes': {
+        const document = minutesFor(meeting, redact);
+        return {
+          filename: `${document.document_no}-minutes.md`,
+          content_type: 'text/markdown; charset=utf-8',
+          content: exportMinutesMarkdown(document),
+        };
+      }
+      case 'html': {
+        const document = minutesFor(meeting, redact);
+        return {
+          filename: `${document.document_no}-minutes.html`,
+          content_type: 'text/html; charset=utf-8',
+          content: exportMinutesHtml(document),
+        };
+      }
+      case 'docx': {
+        const document = minutesFor(meeting, redact);
+        return {
+          filename: `${document.document_no}-minutes.docx`,
+          content_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          content: exportMinutesDocx(document),
+        };
+      }
+      case 'zip': {
+        const document = minutesFor(meeting, redact);
+        return {
+          filename: `${document.document_no}-bundle.zip`,
+          content_type: 'application/zip',
+          content: exportMinutesBundleZip(document, {
+            json: exportMeetingJson(meeting, segments, speakers, items),
+            transcriptTxt: exportTranscriptTxt(meeting, segments, speakers),
+            transcriptMarkdown: exportTranscriptMarkdown(meeting, segments, speakers, items),
+            srt: exportSrt(segments, speakers),
+            vtt: exportVtt(segments, speakers),
+            actionsCsv: exportActionItemsCsv(items),
+            docx: exportMinutesDocx(document),
+          }),
+        };
+      }
     }
   }
+
+  // --- minutes --------------------------------------------------------------
+
+  app.get('/meetings/:id/minutes', async (request) => {
+    const principal = requirePrincipal(request);
+    const meeting = ctx.mustGetMeeting(principal, (request.params as { id: string }).id);
+    const redact = (request.query as { redact?: string }).redact === 'true';
+    return {
+      template_version: MINUTES_TEMPLATE_VERSION,
+      sections: MINUTES_TEMPLATE,
+      document: minutesFor(meeting, redact),
+    };
+  });
 
   app.post('/meetings/:id/exports', { schema: { body: exportCreateSchema } }, async (request, reply) => {
     const principal = requirePrincipal(request);
@@ -344,11 +502,14 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
         content_type: record.content_type,
         bytes: record.bytes,
         checksum_sha256: record.checksum_sha256,
+        encoding: record.encoding,
         redacted: body.redact === true,
         created_at: record.created_at,
         download_url: `/v1/exports/${record.id}`,
       },
-      content: body.redact === true ? undefined : record.content,
+      // Binary payloads are large and base64-only in storage; clients download them.
+      content:
+        body.redact === true || record.encoding === 'base64' ? undefined : record.content,
     };
   });
 
@@ -373,7 +534,9 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
       .header('content-disposition', `attachment; filename="${record.filename}"`)
       .header('x-checksum-sha256', record.checksum_sha256)
       .header('x-content-type-options', 'nosniff');
-    return reply.send(record.content);
+    const body = record.encoding === 'base64' ? Buffer.from(record.content, 'base64') : record.content;
+    if (record.encoding === 'base64') reply.header('content-length', body.length);
+    return reply.send(body);
   });
 
   // --- ask ----------------------------------------------------------------

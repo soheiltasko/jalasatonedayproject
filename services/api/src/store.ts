@@ -75,6 +75,8 @@ export interface ExportRecord {
   format: string;
   filename: string;
   content_type: string;
+  /** 'utf8' for text payloads, 'base64' for OOXML/ZIP containers. */
+  encoding: 'utf8' | 'base64';
   content: string;
   bytes: number;
   checksum_sha256: string;
@@ -725,9 +727,13 @@ export class MemoryStore {
       format: string;
       filename: string;
       content_type: string;
-      content: string;
+      /** Text exports are stored verbatim; binary ones (docx/zip) as base64. */
+      content: string | Uint8Array;
     }
   ): ExportRecord {
+    const binary = typeof input.content !== 'string';
+    const stored =
+      typeof input.content === 'string' ? input.content : Buffer.from(input.content).toString('base64');
     const record: ExportRecord = {
       id: randomUUID(),
       meeting_id: input.meeting_id,
@@ -735,8 +741,9 @@ export class MemoryStore {
       format: input.format,
       filename: input.filename,
       content_type: input.content_type,
-      content: input.content,
-      bytes: Buffer.byteLength(input.content, 'utf8'),
+      encoding: binary ? 'base64' : 'utf8',
+      content: stored,
+      bytes: binary ? (input.content as Uint8Array).length : Buffer.byteLength(input.content, 'utf8'),
       checksum_sha256: sha256Hex(input.content),
       created_at: nowIso(),
       created_by: principal.actor,

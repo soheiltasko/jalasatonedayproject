@@ -759,7 +759,7 @@ test('exports: all formats render, CSV blocks formula injection, redact keeps so
   assert.ok(csvContent.includes("'=HYPERLINK"), `formula must be neutralised: ${csvContent}`);
   assert.ok(!/^\s*=HYPERLINK/m.test(csvContent));
 
-  for (const format of ['txt', 'markdown', 'json', 'srt', 'vtt']) {
+  for (const format of ['txt', 'markdown', 'json', 'srt', 'vtt', 'minutes', 'html', 'docx', 'zip']) {
     const res = await built.app.inject({
       method: 'POST',
       url: `/v1/meetings/${meeting.id}/exports`,
@@ -772,14 +772,32 @@ test('exports: all formats render, CSV blocks formula injection, redact keeps so
     const file = await built.app.inject({ method: 'GET', url: meta.download_url, headers: AUTH });
     assert.equal(file.statusCode, 200);
     assert.equal(file.headers['content-disposition'], `attachment; filename="${meta.filename}"`);
-    assert.equal(createHash('sha256').update(file.body).digest('hex'), meta.checksum_sha256);
+    // rawPayload is the byte-accurate body; text formats also survive the string view.
+    assert.equal(createHash('sha256').update(file.rawPayload).digest('hex'), meta.checksum_sha256);
+    assert.equal(meta.bytes, file.rawPayload.length, `${format} byte count`);
+    if (format === 'docx' || format === 'zip') {
+      // OOXML and the bundle are ZIP containers: both start with the local file header.
+      assert.deepEqual([...file.rawPayload.subarray(0, 4)], [0x50, 0x4b, 0x03, 0x04], `${format} must be a zip`);
+      assert.equal(res.json().content, undefined, 'binary exports are never echoed inline');
+      assert.equal(meta.encoding, 'base64');
+    }
+    if (format === 'minutes') {
+      assert.match(res.json().content, /صورت‌جلسه/);
+      assert.match(res.json().content, /## ۱۱\. تأیید و امضا/);
+    }
+    if (format === 'html') {
+      assert.match(res.json().content, /<html lang="fa" dir="rtl">/);
+      assert.match(res.json().content, /@page \{ size: A4/);
+    }
   }
 
   const bad = await built.app.inject({
     method: 'POST',
     url: `/v1/meetings/${meeting.id}/exports`,
     headers: { ...AUTH, 'content-type': 'application/json' },
-    payload: { format: 'docx' },
+    // PDF is intentionally NOT a server format: Persian shaping happens in the browser's
+    // print engine (the html export is A4 print-ready), so claiming a server PDF would be a lie.
+    payload: { format: 'pdf' },
   });
   assert.equal(bad.statusCode, 400);
   assert.equal(bad.json().error.code, 'EXPORT_FORMAT_INVALID');
@@ -1037,4 +1055,71 @@ test('openapi document covers every registered /v1 route', async () => {
   }
   assert.ok(routes.length >= 25, `expected many routes, got ${routes.length}`);
   assert.deepEqual(missing, [], `routes missing from OpenAPI: ${missing.join(', ')}`);
+});
+
+test('the minutes endpoint exposes the standard template and a truthful document', async () => {
+  const built = await makeApp();
+  const seeded = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: {
+      title: 'بازبینی هفتگی',
+      participants: [
+        { display_name: 'سارا احمدی', role: 'رئیس جلسه' },
+        { display_name: 'امیر رضایی', role: 'عضو' },
+      ],
+    },
+  });
+  const meeting = seeded.json().meeting;
+
+  const res = await built.app.inject({ method: 'GET', url: `/v1/meetings/${meeting.id}/minutes`, headers: AUTH });
+  assert.equal(res.statusCode, 200, res.body);
+  const body = res.json();
+  assert.ok(Array.isArray(body.sections) && body.sections.length >= 11, 'template sections');
+  assert.ok(body.sections.every((section) => /[\u0600-\u06FF]/.test(section.title_fa)), 'Persian section titles');
+  assert.equal(body.document.subject, 'بازبینی هفتگی');
+  assert.equal(body.document.language, 'fa');
+  assert.equal(body.document.direction, 'rtl');
+  assert.match(body.document.document_no, /^MI-/);
+  // Roster honesty: created participants are not yet *confirmed* attendees, so they surface
+  // under unconfirmed until a human confirms them.
+  assert.equal(body.document.roster.present.length + body.document.roster.unconfirmed.length, 2);
+  assert.deepEqual(
+    body.document.roster.unconfirmed.map((p2) => p2.name),
+    ['سارا احمدی', 'امیر رضایی'],
+  );
+  // honest emptiness: no transcript yet means no invented summary
+  assert.match(body.document.summary, /ثبت نشده/);
+  assert.ok(body.document.qa.length > 0, 'qa warnings must appear for an empty meeting');
+  assert.match(body.document.qa.join(' '), /پوشش ضبط|هیچ قطعه/);
+
+  const other = await built.app.inject({
+    method: 'GET',
+    url: `/v1/meetings/${meeting.id}/minutes`,
+    headers: { ...AUTH, authorization: `Bearer ${'0'.repeat(32)}` },
+  });
+  assert.ok([401, 403].includes(other.statusCode), 'minutes respect auth');
+});
+
+test('the docx export is a readable OOXML package with right-to-left markup', async () => {
+  const { readZipEntries } = await import('@meeting-intel/export');
+  const built = await makeApp();
+  const seeded = await built.app.inject({ method: 'POST', url: '/v1/meetings', headers: AUTH, payload: { title: 'جلسهٔ تست' } });
+  const meeting = seeded.json().meeting;
+  const created = await built.app.inject({
+    method: 'POST',
+    url: `/v1/meetings/${meeting.id}/exports`,
+    headers: AUTH,
+    payload: { format: 'docx' },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const file = await built.app.inject({ method: 'GET', url: created.json().export.download_url, headers: AUTH });
+  const parts = readZipEntries(new Uint8Array(file.rawPayload));
+  assert.ok(parts.has('word/document.xml'));
+  assert.ok(parts.has('[Content_Types].xml'));
+  const xml = new TextDecoder().decode(parts.get('word/document.xml'));
+  assert.ok(xml.includes('<w:bidi/>'), 'paragraphs must be RTL');
+  assert.ok(xml.includes('<w:tblGrid>'), 'tables need a grid');
+  assert.match(xml, /جلسهٔ تست/);
 });

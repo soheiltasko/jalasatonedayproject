@@ -174,3 +174,12 @@
 > `npm run check:native`، `npm run models:report` و `npm audit` → **۰ آسیب‌پذیری**.
 > تست‌های Rust (`cargo test`, ۴۴ test) و Kotlin (`./gradlew testDebugUnitTest`, ۲۱ test) به دلیل نبود
 > toolchain در sandbox **اجرا نشده‌اند** — `docs/BLOCKERS.md` بند ۱۰.
+
+## Guards added from the Persian minutes/brand pass
+
+| area | automated | manual / open |
+|---|---|---|
+| Minutes template | 14 tests in `packages/export/test/minutes.test.mjs`: section order, ICU Jalali dates (Nowruz + leap-boundary), roster split, extractive labelling, action due dates, QA honesty, markdown/HTML/DOCX/ZIP shapes, zip CRC vs `zlib`, traversal refusal, determinism | open the DOCX in MS Word/LibreOffice, print the HTML to real paper |
+| API minutes | `/v1/meetings/{id}/minutes`, `format=minutes|html|docx|zip` + binary download checksums (24 api tests) | — |
+| Web minutes/audio | 7 tests: PWA manifest/icons, SW bypass rules, index.html metadata, panel export paths, extractive label, audio setup persistence, no untranslated/CJK copy | real device meter test with a loudspeaker; browser print preview |
+| Brand | desktop/android tests assert committed artwork and that the placeholder generator cannot overwrite it | visual check on a Windows taskbar + Android launcher |

@@ -85,6 +85,15 @@ export function ico(entries) {
   return Buffer.concat([header, directory, ...entries]);
 }
 
+// Real brand artwork (root `npm run brand`, derived from brand/app-icon-master.png) is
+// committed. This generator is the fallback for a checkout that has no `sharp`, so it must
+// never overwrite that artwork - the marker file is what `make-brand.mjs` leaves behind.
+const brandMarker = path.join(outDir, '.brand');
+if (existsSync(brandMarker)) {
+  console.log('icons: brand artwork committed (src-tauri/icons/.brand), nothing to generate');
+  process.exit(0);
+}
+
 mkdirSync(outDir, { recursive: true });
 
 const written = [];

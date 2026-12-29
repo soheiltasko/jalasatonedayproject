@@ -312,6 +312,38 @@ export const OPENAPI_SPEC = {
       },
       get: { tags: ['outputs'], summary: 'فهرست خروجی‌های جلسه', responses: { '200': ok({ type: 'object' }) } },
     },
+    '/v1/meetings/{id}/minutes': {
+      get: {
+        tags: ['outputs'],
+        summary: 'صورت‌جلسهٔ استاندارد (Meeting minutes document)',
+        description:
+          'Document JSON plus the section template. Persian-first: Jalali date via ICU, ' +
+          'participants, subject, summary, decisions, actions, recording coverage and QA warnings.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'redact', in: 'query', required: false, schema: { type: 'boolean' } },
+        ],
+        responses: {
+          '200': {
+            description: 'قالب و سند',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    template_version: { type: 'string' },
+                    sections: { type: 'array', items: ref('MinutesSection') },
+                    document: ref('MinutesDocument'),
+                  },
+                },
+              },
+            },
+          },
+          '401': errorResponse,
+          '404': errorResponse,
+        },
+      },
+    },
     '/v1/exports/{id}': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
       get: {
@@ -681,11 +713,68 @@ export const OPENAPI_SPEC = {
           evidence: { type: 'array', items: ref('Evidence') },
         },
       },
+      MinutesField: {
+        type: 'object',
+        properties: {
+          key: { type: 'string' },
+          label_fa: { type: 'string' },
+          kind: { type: 'string', enum: ['text', 'date', 'time', 'select', 'list', 'number'] },
+          required: { type: 'boolean' },
+          hint_fa: { type: 'string' },
+        },
+      },
+      MinutesSection: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          title_fa: { type: 'string' },
+          title_en: { type: 'string' },
+          required: { type: 'boolean' },
+          hint_fa: { type: 'string' },
+          fields: { type: 'array', items: ref('MinutesField') },
+        },
+      },
+      MinutesDocument: {
+        type: 'object',
+        description: 'سند صورت‌جلسه؛ همهٔ مقادیر از داده‌های ذخیره‌شده مشتق شده‌اند.',
+        properties: {
+          template_version: { type: 'string' },
+          schema_version: { type: 'string' },
+          language: { type: 'string', enum: ['fa'] },
+          direction: { type: 'string', enum: ['rtl'] },
+          classification: { type: 'string', enum: ['عمومی', 'داخلی', 'محرمانه'] },
+          document_no: { type: 'string', description: 'شناسهٔ ASCII برای نام فایل' },
+          document_no_fa: { type: 'string', description: 'همان شناسه با ارقام فارسی' },
+          subject: { type: 'string' },
+          calendar_available: { type: 'boolean' },
+          dates: { type: 'object' },
+          roster: { type: 'object' },
+          audio: { type: 'object' },
+          agenda: { type: 'array', items: { type: 'object' } },
+          summary: { type: 'string' },
+          summary_source: { type: 'string', enum: ['model', 'extractive'] },
+          key_points: { type: 'array', items: { type: 'object' } },
+          decisions: { type: 'array', items: { type: 'object' } },
+          actions: { type: 'array', items: { type: 'object' } },
+          risks: { type: 'array', items: { type: 'string' } },
+          next: { type: 'object' },
+          approval: { type: 'object' },
+          appendix: { type: 'object' },
+          qa: { type: 'array', items: { type: 'string' } },
+          footnotes: { type: 'array', items: { type: 'string' } },
+        },
+      },
       ExportCreate: {
         type: 'object',
         required: ['format'],
         properties: {
-          format: { type: 'string', enum: ['txt', 'markdown', 'md', 'json', 'srt', 'vtt', 'csv'] },
+          format: {
+            type: 'string',
+            enum: ['txt', 'markdown', 'md', 'json', 'srt', 'vtt', 'csv', 'minutes', 'html', 'docx', 'zip'],
+            description:
+              'minutes = صورت‌جلسه Markdown، html = نسخهٔ چاپی A4 راست‌به‌چپ (برای Save as PDF در مرورگر)، ' +
+              'docx = سند OOXML، zip = بستهٔ کامل با manifest. PDF سمت سرور تولید نمی‌شود.',
+          },
           redact: { type: 'boolean', description: 'نسخه خروجی بدون نام مشارکت‌کنندگان؛ متن اصلی تغییر نمی‌کند' },
         },
       },
@@ -698,6 +787,7 @@ export const OPENAPI_SPEC = {
           content_type: { type: 'string' },
           bytes: { type: 'integer' },
           checksum_sha256: { type: 'string' },
+          encoding: { type: 'string', enum: ['utf8', 'base64'], description: 'base64 برای docx/zip' },
           redacted: { type: 'boolean' },
           download_url: { type: 'string' },
         },

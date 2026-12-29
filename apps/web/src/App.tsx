@@ -34,9 +34,12 @@ import {
   exportVtt,
 } from '@meeting-intel/export';
 import { DEFAULT_MODEL_MANIFESTS, MockLlmAdapter } from '@meeting-intel/ai-adapters';
+import { AudioSetup } from './AudioSetup.js';
+import { MinutesPanel } from './MinutesPanel.js';
 import {
   type AppSettings,
   type MeetingRecord,
+  type MinutesDraft,
   deleteAudioBlob,
   getAudioBlob,
   loadRecords,
@@ -69,6 +72,11 @@ function downloadText(filename: string, content: string, mime: string) {
 
 const mockLlm = new MockLlmAdapter();
 
+/** Human-readable name for the capture card; the deviceId itself is a hex blob, useless in a minute. */
+function devicesLabel(deviceId: string): string {
+  return deviceId ? 'دستگاه انتخابی' : 'پیش‌فرض سیستم';
+}
+
 export function App() {
   const [records, setRecords] = useState<MeetingRecord[]>(() => loadRecords());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
@@ -92,6 +100,7 @@ export function App() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
+  const capturedAudioRef = useRef<MeetingRecord['audio'] | null>(null);
 
   // Ask AI state
   const [askQuestion, setAskQuestion] = useState('');
@@ -104,6 +113,10 @@ export function App() {
 
   // New manual segment state inside detail view
   const [newSegText, setNewSegText] = useState('');
+
+  const updateMinutesDraft = (meetingId: string, draft: MinutesDraft) => {
+    setRecords((prev) => prev.map((r) => (r.meeting.id === meetingId ? { ...r, minutes: draft } : r)));
+  };
 
   useEffect(() => {
     saveRecords(records);
@@ -195,10 +208,36 @@ export function App() {
           return;
         }
       } else {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const audioCfg = settings.audio;
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: audioCfg.deviceId ? { exact: audioCfg.deviceId } : undefined,
+            echoCancellation: audioCfg.echoCancellation,
+            noiseSuppression: audioCfg.noiseSuppression,
+            autoGainControl: audioCfg.autoGainControl,
+          },
+        });
       }
 
       mediaStreamRef.current = stream;
+      // What the browser actually gave us, recorded as fact for the minutes document.
+      const trackSettings = (stream.getAudioTracks()[0]?.getSettings?.() ?? {}) as MediaTrackSettings & {
+        sampleRate?: number;
+        channelCount?: number;
+      };
+      capturedAudioRef.current = {
+        source: recSource === 'tab' ? 'tab' : 'mic',
+        device_label: devicesLabel(settings.audio.deviceId),
+        sample_rate: typeof trackSettings.sampleRate === 'number' ? trackSettings.sampleRate : null,
+        channels: typeof trackSettings.channelCount === 'number' ? trackSettings.channelCount : 1,
+        chunk_seconds: settings.audio.chunkSeconds,
+        gain_db: settings.audio.gainDb,
+        limiter: settings.audio.limiter,
+        noise_suppression: settings.audio.noiseSuppression,
+        echo_cancellation: settings.audio.echoCancellation,
+        auto_gain: settings.audio.autoGainControl,
+        silence_db: settings.audio.silenceDb,
+      };
       chunksRef.current = [];
       const mr = new MediaRecorder(stream);
       mediaRecorderRef.current = mr;
@@ -264,6 +303,7 @@ export function App() {
     }
 
     const newRec: MeetingRecord = {
+      audio: capturedAudioRef.current ?? undefined,
       meeting: {
         id,
         workspace_id: 'ws-local',
@@ -452,8 +492,8 @@ export function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-dot" />
-          <span>Meeting Intelligence</span>
+          <img className="brand-mark" src="./icons/icon-192.png" alt="" />
+          <span>دستیار جلسات</span>
         </div>
         {navItems.map((item) => (
           <button
@@ -492,7 +532,31 @@ export function App() {
         <main className="content">
           {view === 'dashboard' && (
             <>
-              <h1 style={{ marginTop: 0, fontSize: 24 }}>داشبورد</h1>
+              <div className="card welcome-card">
+                <div className="welcome-copy">
+                  <h1 style={{ marginTop: 0, fontSize: 24 }}>داشبورد</h1>
+                  <p className="welcome-text">
+                    صدای جلسه را با تنظیم دقیق سطح ورودی ضبط کنید و صورت‌جلسهٔ استاندارد فارسی
+                    بگیرید: تاریخ شمسی، ساعت و مدت، حاضرین و غایبین، موضوع، خلاصه، تصمیم‌ها،
+                    اقدامات با مسئول و مهلت، و گزارش پوشش ضبط.
+                  </p>
+                  <div className="welcome-audio">
+                    <div>
+                      <div className="field-label">راهنمای صوتی (فارسی)</div>
+                      <audio controls preload="none" src="./audio/guide-fa.mp3" />
+                    </div>
+                    <div>
+                      <div className="field-label">نمونهٔ خوانش صورت‌جلسه</div>
+                      <audio controls preload="none" src="./audio/minutes-sample-fa.mp3" />
+                    </div>
+                  </div>
+                </div>
+                <img
+                  className="welcome-hero"
+                  src="./welcome-hero.png"
+                  alt="نمودار جلسات: میز گرد با حلقه‌های گوینده و کارت‌های خلاصه، تصمیم و اقدام"
+                />
+              </div>
               <div className="grid-stats">
                 <div className="card">
                   <div className="stat-label">کل جلسات</div>
@@ -564,6 +628,12 @@ export function App() {
                     </select>
                   </div>
                 </div>
+
+                <AudioSetup
+                  settings={settings.audio}
+                  onChange={(audio) => setSettings((s) => ({ ...s, audio }))}
+                  disabled={recState !== 'idle'}
+                />
 
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 14 }}>
                   <input type="checkbox" checked={consentChecked} onChange={(e) => setConsentChecked(e.target.checked)} disabled={recState !== 'idle'} />
@@ -736,11 +806,12 @@ export function App() {
                 )}
 
                 {detailTab === 'minutes' && (
-                  <div className="card">
-                    <h3 style={{ marginTop: 0 }}>خلاصه و صورت‌جلسه</h3>
-                    <p>{selectedRecord.meeting.notes || 'یادداشت دستی ثبت نشده است.'}</p>
-                    <p style={{ color: 'var(--muted)', fontSize: 13 }}>تمام ادعاهای رسمی باید به یک بخش مشخص از رونویسی (شاهد) متصل باشند.</p>
-                  </div>
+                  <MinutesPanel
+                    record={selectedRecord}
+                    draft={selectedRecord.minutes ?? {}}
+                    onDraftChange={(draft) => updateMinutesDraft(selectedRecord.meeting.id, draft)}
+                    timezone={settings.timezone}
+                  />
                 )}
 
                 {detailTab === 'actions' && (

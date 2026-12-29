@@ -38,7 +38,7 @@ test('recording cannot start without an explicit consent confirmation', () => {
 
 test('tab capture failure is explained, never swallowed', () => {
   assert.match(app_tsx, /navigator\.mediaDevices\.getDisplayMedia\(\{ audio: true, video: true \}\)/);
-  assert.match(app_tsx, /navigator\.mediaDevices\.getUserMedia\(\{ audio: true \}\)/);
+  assert.match(app_tsx, /navigator\.mediaDevices\.getUserMedia\(\{\s*audio: \{/);
   assert.match(app_tsx, /audio track/, 'a tab without an audio track must produce a specific message');
   assert.match(app_tsx, /setRecError/);
 });
@@ -128,4 +128,108 @@ test('workspace manifest wires the shared packages, not duplicated logic', () =>
     assert.ok(dep in pkg.dependencies, `apps/web must depend on ${dep}`);
   }
   assert.ok(!('axios' in (pkg.dependencies ?? {})), 'no ad-hoc HTTP client: the browser talks to the companion through fetch only when configured');
+});
+
+/**
+ * Brand, PWA and minutes-template contracts (added with the Persian UI pass).
+ */
+
+const manifest = JSON.parse(read('public/manifest.webmanifest'));
+const sw = read('public/sw.js');
+const minutes = read('src/MinutesPanel.tsx');
+const audioSetup = read('src/AudioSetup.tsx');
+const main = read('src/main.tsx');
+
+test('the PWA manifest is Persian, RTL and points at committed icons', () => {
+  assert.equal(manifest.lang, 'fa');
+  assert.equal(manifest.dir, 'rtl');
+  assert.match(manifest.name, /[\u0600-\u06FF]/);
+  assert.match(manifest.description, /صورت\u200cجلسه/);
+  assert.ok(['standalone', 'fullscreen'].includes(manifest.display));
+  assert.match(manifest.start_url, /^\.\//, 'relative start_url so the app works under any base path');
+  assert.match(manifest.scope, /^\.\//);
+  assert.ok(manifest.icons.length >= 3, 'need any + maskable icons');
+  const purposes = manifest.icons.map((i) => i.purpose);
+  assert.ok(purposes.includes('maskable'), 'maskable icon required for Android launchers');
+  for (const icon of manifest.icons) {
+    assert.ok(existsSync(path.join(app, 'public', icon.src.replace(/^\.\//, ''))), `${icon.src} must exist`);
+  }
+  for (const value of JSON.stringify(manifest).split('"')) {
+    assert.ok(!/^https?:\/\//.test(value), 'a local-first app must not reference remote assets');
+  }
+});
+
+test('the service worker leaves the API and the dev server alone', () => {
+  assert.match(sw, /startsWith\('\/v1\/'\)/, 'API responses must never be served from cache');
+  assert.match(sw, /isDevPath/, 'vite dev paths must bypass the cache or HMR breaks');
+  assert.match(sw, /method !== 'GET'/, 'only GET may be intercepted');
+  assert.match(sw, /url\.origin !== self\.location\.origin/, 'cross-origin requests pass through');
+  assert.match(sw, /MODE|navigate/, 'navigations need a network-first path');
+  assert.match(sw, /meeting-intel-v\d+/, 'a versioned cache name is required for safe rollout');
+  assert.match(sw, /skipWaiting|clients\.claim/);
+  assert.match(main, /import\.meta\.env\.PROD/, 'registration must be production-only');
+  assert.match(main, /serviceWorker/, 'the offline shell must be registered');
+});
+
+test('index.html carries Persian metadata, icons and a noscript fallback', () => {
+  assert.match(html, /rel="manifest"/);
+  assert.match(html, /name="theme-color" content="#0b1020"/);
+  assert.match(html, /property="og:image"/);
+  assert.match(html, /name="description"[^>]*content="[^"]*[\u0600-\u06FF]/);
+  assert.match(html, /<noscript>/);
+  assert.match(html, /apple-touch-icon/);
+  for (const asset of ['manifest.webmanifest', 'favicon.ico', 'icons/apple-touch-icon.png', 'og-image.png', 'welcome-hero.png']) {
+    assert.ok(existsSync(path.join(app, 'public', asset)), `missing ${asset}`);
+  }
+});
+
+test('the minutes panel renders the standard template and every export path', () => {
+  assert.match(minutes, /buildMinutesDocument/, 'the panel must use the shared template, not local markup');
+  assert.match(minutes, /exportMinutesMarkdown/);
+  assert.match(minutes, /exportMinutesHtml/);
+  assert.match(minutes, /exportMinutesDocx/);
+  assert.match(minutes, /exportMinutesBundleZip/);
+  assert.match(minutes, /MINUTES_TEMPLATE/, 'the section chips come from the template itself');
+  assert.match(minutes, /printHtml/, 'PDF is produced by the browser print engine from the html export');
+  assert.match(minutes, /record\.audio\?\.device_label/, 'the minute must state the real capture device');
+  assert.match(minutes, /coverage_ratio/);
+  for (const label of ['خلاصه', 'تصمیم‌ها', 'اقدامات', 'پوشش', 'تأیید و امضا', 'هشدارهای کیفیت داده']) {
+    assert.ok(minutes.includes(label), `missing Persian section label ${label}`);
+  }
+});
+
+test('an extractive summary is always labelled as such in the UI', () => {
+  assert.match(minutes, /summary_source === 'extractive'/);
+  assert.match(minutes, /خلاصه استخراجی است/);
+});
+
+test('audio setup is precise, persisted and copied onto the record', () => {
+  assert.match(audioSetup, /enumerateDevices/, 'device picker');
+  assert.match(audioSetup, /createAnalyser/, 'live meter');
+  assert.match(audioSetup, /getFloatTimeDomainData/);
+  assert.match(audioSetup, /TARGET_DB = -12/, 'documented target level');
+  assert.match(audioSetup, /clipped/, 'clipping must be detected, not assumed absent');
+  assert.match(store, /DEFAULT_AUDIO_SETUP/);
+  assert.match(store, /audio: AudioSetupSettings/, 'settings persist the capture configuration');
+  assert.match(store, /interface RecordAudioConfig/, 'each meeting keeps how it was recorded');
+  assert.match(store, /\.\.\.DEFAULT_AUDIO_SETUP, \.\.\.\(parsed\.audio \?\? \{\}\)/, 'old payloads merge defaults');
+  assert.match(app_tsx, /deviceId: audioCfg\.deviceId/, 'the chosen device must reach getUserMedia');
+  assert.match(app_tsx, /capturedAudioRef/, 'capture settings are stored on the record');
+  assert.match(audioSetup, /chunkSeconds/, 'chunk length is user-tunable (5-15 s per §6.2)');
+});
+
+test('no stray Latin or CJK copy in the new Persian panels', () => {
+  const ALLOWED = new Set(['DOCX', 'PDF', 'ZIP', 'HTML', 'Markdown', 'Word', 'RMS', 'Peak', 'dB', 'dBFS', 'AI', 'PDF', 'MP3', 'VTT', 'SRT', 'CSV']);
+  for (const source of [minutes, audioSetup]) {
+    for (const match of source.matchAll(/>([^<>{}\n$]{2,60})</g)) {
+      const text = match[1].trim();
+      if (!text || /^[A-Z0-9 .#:+%\/-]+$/.test(text) && [...text.split(/\s+/)].every((w) => ALLOWED.has(w))) continue;
+      if (/^[\x00-\x7F]+$/.test(text)) {
+        const words = text.split(/[\s/.:+-]+/).filter(Boolean);
+        const latin = words.filter((w) => /^[A-Za-z]/.test(w) && !ALLOWED.has(w.toUpperCase()));
+        assert.equal(latin.length, 0, `untranslated UI text: "${text}"`);
+      }
+      assert.ok(!/[\u3040-\u30ff\u4e00-\u9fff]/.test(text), `CJK characters leaked into: "${text}"`);
+    }
+  }
 });

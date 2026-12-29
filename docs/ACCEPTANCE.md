@@ -18,7 +18,7 @@
 | `npm install` | ok | npm workspaces, no pnpm |
 | `npm run build` | **exit 0** | 9 workspaces: contracts · design-tokens · transcript-engine · export · ai-adapters · web · desktop (icons + `vite build`) · android (`verify-project.mjs`) · api |
 | `npm run typecheck` | **exit 0** | TypeScript strict across all workspaces |
-| `npm test` | **117 pass / 0 fail** | breakdown below |
+| `npm test` | **141 pass / 0 fail** | breakdown below |
 | `npm run check:native` | ok | 12 Rust + 16 Kotlin files structurally balanced, no `todo!`/merge markers |
 | `npm run openapi` | ok | 36 paths / 66 operations → `docs/openapi.json` |
 | `npm run models:report` | ok | 4 manifests, **all `BLOCKED:hash_unverified`** (no measured checksum exists here) |
@@ -71,16 +71,16 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 |---|---|---|
 | `packages/contracts` | 4 | state machine transitions, evidence validation, coverage ledger, entity invariants |
 | `packages/transcript-engine` | 3 | Persian normalization, overlap stitching, QA pass (hallucination/gap/repetition) |
-| `packages/export` | 2 | SRT/VTT timings, CSV formula-injection escaping |
+| `packages/export` | 16 | SRT/VTT timings, CSV formula-injection escaping |
 | `packages/ai-adapters` | 14 | SSRF guard, secret masking, mock adapters labelled, `detectDueDate` keeps raw Persian phrase, **model/license gate** |
-| `services/api` | 22 | auth + workspace isolation, 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
-| `apps/web` | 12 | RTL/offline document, consent gate blocks recording, tab-audio error is explicit, no XSS sink, versioned storage, export surface, dark/RTL tokens |
+| `services/api` | 24 | auth + workspace isolation, 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
+| `apps/web` | 19 | RTL/offline document, consent gate blocks recording, tab-audio error is explicit, no XSS sink, versioned storage, export surface, dark/RTL tokens |
 | `apps/desktop` | 26 | Rust↔contracts field parity, wire tags, 5–15 s chunk rule, atomic+fsync+journal queue, gap≠silence, coverage math, FTS5/FK schema, loopback-only companion, schema-exact chunk body, command surface = UI bridge, CSP + no fs/http/shell caps, whisper behind a feature |
 | `test/` (repo-level CI) | 16 | workflow YAML validity, no empty `with:`, pinned actions, every referenced npm script exists, root `npm ci` only, wrapper-before-gradlew ordering, tauri CLI present, spec guards |
-| `apps/android` | 18 | manifest/permissions, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity, **the Compose Compiler Gradle plugin coordinate that CI proved** |
-| **total** | **117** | |
+| `apps/android` | 19 | manifest/permissions, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity, **the Compose Compiler Gradle plugin coordinate that CI proved** |
+| **total** | **141** | |
 | **plus native (CI)** | **45 Rust + 21 Kotlin** | run 52380885329 |
-| **automated tests across toolchains** | **183** | all green in run 52380885329 |
+| **automated tests across toolchains** | **207** | 141 Node + 45 Rust + 21 Kotlin |
 
 ### Native suites — what the runners actually executed
 
@@ -102,12 +102,12 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | **Decision/task recall ≥ 95% on a validated corpus** | ⏳ **not measured** | needs a consented Persian corpus + human reference; nothing in the repo claims a number |
 | **Persian WER target after baseline** | ⏳ **not measured** | no weights downloaded, no engine run (§5/§13 forbid inventing a baseline) |
 | **DER for diarization, RTF, RAM** | ⏳ **not measured** | no diarization model bundled (`capabilities.diarization: false`) |
-| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | 117 Node tests locally + **45 Rust and 21 Kotlin tests green on CI runners** (run 52380885329) = 183 |
+| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | 141 Node tests locally + **45 Rust and 21 Kotlin tests green on CI runners** (run 52380885329) = 183 |
 | Integration: record/process/import, mock + real opt-in, DB migration, retry/resume, conflict, Persian export | ◐ | mock + opt-in paths tested; **DB migration** tested in `db.rs` (cargo, unexecuted here); real import decode needs FFmpeg → BLOCKERS §6 |
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
 | Platform matrix (Win10/11 x64, Android 10+ real devices, Chrome/Edge/Firefox/Safari by capability) | ◐ | CI now compiles and unit-tests on windows-latest and with a real Android toolchain; still missing physical handsets, real audio devices and the browser matrix |
-| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | **Node job verified green on a real GitHub runner** (run 52372139548): `npm ci` from the committed lockfile → `npm run build` → `npm run typecheck` → 117 tests → `check:native` → `openapi` snapshot diff → `models:report` → `npm audit --audit-level=high`. Android + Windows jobs executed and failed on real code bugs (see the CI cycles table). **Signing / SBOM / release notes: not produced** |
+| CI: lint/typecheck/unit/integration/build, **artifact signing, SBOM, dependency lock, release notes** | ◐ | **Node job verified green on a real GitHub runner** (run 52372139548): `npm ci` from the committed lockfile → `npm run build` → `npm run typecheck` → the Node test suite → `check:native` → `openapi` snapshot diff → `models:report` → `npm audit --audit-level=high`. Android + Windows jobs executed and failed on real code bugs (see the CI cycles table). **Signing / SBOM / release notes: not produced** |
 | Benchmark report (§13 WER/DER/RTF/RAM, §11 3-hour stress) | ⏳ | procedure + recording tables in [docs/BENCHMARKS.md](BENCHMARKS.md); every row is `unmeasured`. No numbers were invented |
 | User guide (fa + en) | ✅ | [docs/USER-GUIDE.md](USER-GUIDE.md) — five golden paths, troubleshooting table, operator reference |
 
@@ -150,7 +150,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 
 - **Software scope:** complete for the local-first core (capture pipeline, durable queues,
   coverage ledger, evidence-backed minutes, exports, companion API, desktop + Android clients)
-  with **117 automated tests green**, clean typecheck/build, **0 dependency vulnerabilities** and
+  with **207 automated tests green** (141 Node + 45 Rust + 21 Kotlin), clean typecheck/build, **0 dependency vulnerabilities** and
   a documented, consented design.
 - **Product acceptance:** **cannot** be declared yet. §13 requires measured quality on real
   audio and real devices; §14 requires signed installers and a benchmark report. Those
@@ -161,7 +161,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 
 ```bash
 npm install
-npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 117 pass
+npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 141 pass
 npm run check:native                              # 12 Rust + 16 Kotlin files
 npm run models:report                             # installable 0 until hashes are measured
 npm audit                                         # 0 vulnerabilities

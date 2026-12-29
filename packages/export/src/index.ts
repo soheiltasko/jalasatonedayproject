@@ -1,5 +1,9 @@
 import type { ActionItem, Meeting, Segment, Speaker } from '@meeting-intel/contracts';
 
+export * from './minutes.js';
+export * from './minutes-render.js';
+export * from './zip.js';
+
 function pad(n: number, len = 2): string {
   return String(n).padStart(len, '0');
 }

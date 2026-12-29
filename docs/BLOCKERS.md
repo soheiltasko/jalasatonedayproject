@@ -81,3 +81,21 @@
     شبکه مورداعتماد مجاز است؛ آسیب‌پذیری بحرانی Vite که این مسیر را خطرناک می‌کرد با ارتقا به
     `vite@6.4.6` برطرف شد (`npm audit` → ۰). برای محیط کاربر نهایی، `npm run build` و سرو
     کردن پوشه `apps/web/dist` پشت HTTPS توصیه می‌شود.
+
+## 20. Minutes/brand pass — what is still unverified (added 2026-12-29)
+
+1. **DOCX is validated structurally, not by Word.** `python-docx` opens the package,
+   `python3 -m zipfile` verifies CRCs, and the tests assert ECMA-376 child order
+   (`tblPr → tblGrid → tr`, `pStyle → shd → spacing → bidi`, `b → color → sz → rtl`).
+   A real Microsoft Word / LibreOffice round-trip has not been performed here.
+2. **No server-side PDF.** PDF comes from the browser print engine (or Word). The API
+   answers `EXPORT_FORMAT_INVALID` for `format=pdf` on purpose.
+3. **Audio meter never ran on hardware.** `AudioSetup.tsx` uses
+   `enumerateDevices`/`AnalyserNode`; both need a real microphone, so CI covers the source
+   contract only. The −12 dBFS target is an engineering default, not a measured optimum.
+4. **Icons were not inspected on device.** Android `assembleDebug` bundles the new mipmap
+   set, and Windows `cargo test`/bundler accepts `src-tauri/icons`, but nobody looked at a
+   physical launcher/taskbar yet.
+5. **The two Persian voice clips are synthetic TTS** (`apps/web/public/audio/*.mp3`), used
+   as onboarding material. They are not speech-recognition evidence and are excluded from
+   every WER/CER statement.
