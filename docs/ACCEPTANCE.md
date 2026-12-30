@@ -69,6 +69,8 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | 52645179756 | **success** | **success** | **success** | **3/3 jobs green at `01ed256`** — the Android job compiled `MinutesClient.kt` + the minutes tab and ran 21 Kotlin tests, then built the debug APK |
 | 52645970395 | **success** | **success** | **success** | docs-only evidence ledger (`6317a1c`) |
 | 52646913984 | **success** | **success** | **success** | **3/3 jobs green at `7de1930`** — section ۲ attendance slice: 153 Node tests (api 27, web 25), 21 Kotlin tests + APK, 45 cargo tests |
+| 52647687047 | **success** | **success** | **success** | docs-only CI ledger (`84face3`) |
+| 52648480142 | **success** | **success** | **success** | **3/3 jobs green at `e1b198b`** — section ۱۱ approval slice: 155 Node tests (api 28, web 26), 21 Kotlin tests + APK, 45 cargo tests |
 
 ### Minutes slice (draft persistence, Jalali in the web list, Android minutes tab)
 
