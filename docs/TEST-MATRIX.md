@@ -194,6 +194,17 @@
 | Web | panel reads `document_.approval.chair_signed` / `secretary_signed` / `pending_signatures`; the test forbids inferring state from `draft.approval.at` | — |
 | Android | `pendingOf(document)` reads `approval.pending_signatures` from server JSON, no timestamp sniffing, `minutes_pending` in **both** `values/` and `values-en/` | the phone has not run this code |
 
+### 409 must not destroy the operator's work
+
+| invariant | how it is enforced |
+|---|---|
+| a conflict reloads for display only | the api suite extracts the 409 branch of the console script and asserts it calls `mnGet(true)` and contains **no** bare `await mnGet();` |
+| editor writes are conditional | `if (!keepText) { … }` must gate both textarea assignments |
+| the difference is shown, both directions | `onlyMine` / `onlyServer` exist and the label says the server-only names are the ones a save would delete |
+| replacing text is a deliberate act | `#mn-adopt` starts `hidden`, and only its click handler copies `mnServer` into the boxes |
+| a successful write clears the conflict | `mnRev = res.body.draft.revision; … mnMine = null; return res.body;` |
+| regression proof | restoring `await mnGet();` in the 409 branch turns the suite to `not ok 32`; the fix returns it to 32/32 |
+
 ## Guards added from the operator console (minutes panel)
 
 | area | automated | manual / open |

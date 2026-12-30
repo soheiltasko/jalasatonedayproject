@@ -123,6 +123,8 @@ export function consoleHtml(config: ApiConfig, token: string): string {
         <button id="mn-unsign" class="ghost">پس‌گرفتن امضای من</button>
       </div>
       <pre id="mn-out">نتیجهٔ عملیات صورت‌جلسه اینجا نمایش داده می‌شود…</pre>
+      <pre id="mn-conflict" class="flag"></pre>
+      <button id="mn-adopt" class="ghost" hidden>نسخهٔ سرور را در کادرها بگذارید (ویرایش من پاک می‌شود)</button>
     </div>
   </div>
 
@@ -181,6 +183,8 @@ document.getElementById('send').addEventListener('click', async () => {
 var mnRev = 0;
 var mnChairSig = '';
 var mnSecretarySig = '';
+var mnServer = { present: [], absent: [] };
+var mnMine = null;
 
 function mnLines(id) {
   var raw = document.getElementById(id).value.split('\\n');
@@ -208,6 +212,51 @@ function mnRow(label, value) {
 }
 function mnCount(list) { return Array.isArray(list) ? list.length : 0; }
 
+function mnNames(list) {
+  return Array.isArray(list) ? list.filter(function (n) { return n && n.trim(); }) : [];
+}
+
+/* What differs between the roster on disk and the one still typed in the box. */
+function mnDiff(serverList, mineList) {
+  var srvSeen = {};
+  var mineSeen = {};
+  serverList.forEach(function (n) { srvSeen[mnFold(n)] = true; });
+  mineList.forEach(function (n) { mineSeen[mnFold(n)] = true; });
+  var onlyMine = mineList.filter(function (n) { return !srvSeen[mnFold(n)]; });
+  var onlyServer = serverList.filter(function (n) { return !mineSeen[mnFold(n)]; });
+  return { onlyMine: onlyMine, onlyServer: onlyServer };
+}
+
+function mnShowConflict() {
+  var box = document.getElementById('mn-conflict');
+  var adopt = document.getElementById('mn-adopt');
+  if (!box || !adopt) return;
+  if (!mnMine) {
+    box.textContent = '';
+    adopt.hidden = true;
+    return;
+  }
+  var lines = [];
+  lines.push('تضاد نسخه — آنچه در کادرها نوشته‌اید دست‌نخورده مانده است:');
+  if (mnMine.present) {
+    var d = mnDiff(mnServer.present, mnMine.present);
+    lines.push('حاضرین · شما: ' + (mnMine.present.join('، ') || '—'));
+    lines.push('حاضرین · سرور: ' + (mnServer.present.join('، ') || '—'));
+    if (d.onlyMine.length) lines.push('  فقط شما افزوده‌اید: ' + d.onlyMine.join('، '));
+    if (d.onlyServer.length) lines.push('  فقط در سرور هست (با ذخیره حذف می‌شود): ' + d.onlyServer.join('، '));
+  }
+  if (mnMine.absent) {
+    var e = mnDiff(mnServer.absent, mnMine.absent);
+    lines.push('غایبین · شما: ' + (mnMine.absent.join('، ') || '—'));
+    lines.push('غایبین · سرور: ' + (mnServer.absent.join('، ') || '—'));
+    if (e.onlyMine.length) lines.push('  فقط شما افزوده‌اید: ' + e.onlyMine.join('، '));
+    if (e.onlyServer.length) lines.push('  فقط در سرور هست (با ذخیره حذف می‌شود): ' + e.onlyServer.join('، '));
+  }
+  lines.push('اگر می‌خواهید نسخهٔ سرور را ادامه دهید، دکمهٔ پایین را بزنید؛ وگرنه دوباره ذخیره کنید.');
+  box.textContent = lines.join('\\n');
+  adopt.hidden = false;
+}
+
 async function mnList() {
   var res = await j('/v1/meetings?limit=50');
   var items = (res.body && (res.body.meetings || res.body.items)) || [];
@@ -222,7 +271,7 @@ async function mnList() {
   if (items.length) { await mnGet(); } else { mnSay('هیچ جلسه‌ای در این سرویس محلی نیست؛ اول یک جلسه بسازید.', true); }
 }
 
-async function mnGet() {
+async function mnGet(keepText) {
   var id = document.getElementById('mn-meeting').value;
   if (!id) { mnSay('جلسه‌ای انتخاب نشده است.', true); return; }
   var res = await j(mnPath(id, '/minutes'));
@@ -236,8 +285,11 @@ async function mnGet() {
   mnChairSig = draft.approved_by_chair || '';
   mnSecretarySig = draft.approved_by_secretary || '';
   document.getElementById('mn-tpl').textContent = res.body.template_version || '—';
-  if (Array.isArray(draft.present)) document.getElementById('mn-present').value = draft.present.join('\\n');
-  if (Array.isArray(draft.absent)) document.getElementById('mn-absent').value = draft.absent.join('\\n');
+  mnServer = { present: mnNames(draft.present), absent: mnNames(draft.absent) };
+  if (!keepText) {
+    document.getElementById('mn-present').value = mnServer.present.join('\\n');
+    document.getElementById('mn-absent').value = mnServer.absent.join('\\n');
+  }
   var box = document.getElementById('mn-summary');
   while (box.firstChild) box.removeChild(box.firstChild);
   box.appendChild(mnRow('موضوع:', d.subject || '—'));
@@ -261,7 +313,8 @@ async function mnGet() {
   var qaRow = mnRow('هشدارهای کیفیت داده:', qa.length ? qa.length + ' مورد (بخش ۱۰ را ببینید)' : 'هیچ');
   if (qa.length) qaRow.className = 'flag';
   box.appendChild(qaRow);
-  mnSay('صورت‌جلسه بارگذاری شد · نسخهٔ پیش‌نویس ' + mnRev, false);
+  mnShowConflict();
+  if (!mnMine) mnSay('صورت‌جلسه بارگذاری شد · نسخهٔ پیش‌نویس ' + mnRev, false);
 }
 
 async function mnSend(method, suffix, payload) {
@@ -276,8 +329,14 @@ async function mnSend(method, suffix, payload) {
   }
   if (res.status === 409) {
     var cur = res.body && res.body.error && res.body.error.details ? res.body.error.details.current_revision : undefined;
-    mnSay('نسخهٔ شما قدیمی است' + (typeof cur === 'number' ? ' (نسخهٔ فعلی: ' + cur + ')' : '') + '؛ صورت‌جلسه دوباره بارگذاری شد — تغییرات خود را دوباره اعمال کنید.', true);
-    await mnGet();
+    // do NOT reload into the textareas here: that would erase the operator's work with a toast as
+    // the only trace. Keep the text, show what differs, let them choose.
+    mnMine = {
+      present: Array.isArray(payload.present) ? mnNames(payload.present) : null,
+      absent: Array.isArray(payload.absent) ? mnNames(payload.absent) : null,
+    };
+    mnSay('نسخهٔ شما قدیمی است' + (typeof cur === 'number' ? ' (نسخهٔ فعلی: ' + cur + ')' : '') + ' — ذخیره نشد؛ کادرها دست‌نخورده‌اند.', true);
+    await mnGet(true);
     return null;
   }
   if (res.status < 200 || res.status > 299) {
@@ -286,6 +345,7 @@ async function mnSend(method, suffix, payload) {
     return null;
   }
   if (res.body && res.body.draft && typeof res.body.draft.revision === 'number') mnRev = res.body.draft.revision;
+  mnMine = null;
   return res.body;
 }
 
@@ -315,6 +375,13 @@ document.getElementById('mn-save').addEventListener('click', function () { mnSav
 document.getElementById('mn-chair').addEventListener('click', function () { mnSign('chair'); });
 document.getElementById('mn-secretary').addEventListener('click', function () { mnSign('secretary'); });
 document.getElementById('mn-unsign').addEventListener('click', function () { mnUnsign(); });
+document.getElementById('mn-adopt').addEventListener('click', function () {
+  document.getElementById('mn-present').value = mnServer.present.join('\\n');
+  document.getElementById('mn-absent').value = mnServer.absent.join('\\n');
+  mnMine = null;
+  mnShowConflict();
+  mnSay('کادرها با نسخهٔ سرور جایگزین شد؛ اکنون می‌توانید روی آن تغییر دهید.', false);
+});
 
 boot();
 setInterval(boot, 8000);

@@ -18,7 +18,7 @@
 | `npm install` | ok | npm workspaces, no pnpm |
 | `npm run build` | **exit 0** | 9 workspaces: contracts · design-tokens · transcript-engine · export · ai-adapters · web · desktop (icons + `vite build`) · android (`verify-project.mjs`) · api |
 | `npm run typecheck` | **exit 0** | TypeScript strict across all workspaces |
-| `npm test` | **163 pass / 0 fail** | breakdown below |
+| `npm test` | **164 pass / 0 fail** | breakdown below |
 | `npm run check:native` | ok | 12 Rust + 17 Kotlin files structurally balanced, no `todo!`/merge markers |
 | `npm run openapi` | ok | 38 paths / 45 operations → `docs/openapi.json` **and** `services/api/openapi.json` (byte-identical) |
 | `npm run models:report` | ok | 4 manifests, **all `BLOCKED:hash_unverified`** (no measured checksum exists here) |
@@ -75,6 +75,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | 52651772120 | **success** | **success** | **success** | **3/3 jobs green at `e2b0397`** — Android minutes write path (attendance + sign + withdraw), 157 Node tests, 21 Kotlin tests + APK |
 | 52652512210 | **success** | **success** | **success** | 3/3 at `0131ca1` — acceptance ledger + BLOCKERS §۲۱ narrowing |
 | 52653875267 | **success** | **success** | **success** | **3/3 at `77d1f0e`** — operator console minutes panel; the `vm.Script` guard is what kept the broken-escape bug out of main, 159 Node tests |
+| 52655528595 | **success** | **success** | **success** | **3/3 at `7d4f1cb`** — section ۱۱ signature honesty (`chair_signed`/`secretary_signed`/`pending_signatures` through md/html/docx, web, console, Android), 163 Node tests |
 
 ### Minutes slice (draft persistence, Jalali in the web list, Android minutes tab)
 
@@ -101,14 +102,14 @@ a browser's; a11y is source-level, not an audited WCAG pass with a screen reader
 | `packages/transcript-engine` | 3 | Persian normalization, overlap stitching, QA pass (hallucination/gap/repetition) |
 | `packages/export` | 17 | SRT/VTT timings, CSV formula-injection escaping, **a printed name is never shown as a completed signature (`امضا نکرده` + `امضای باقی‌مانده` in md/html/docx)** |
 | `packages/ai-adapters` | 14 | SSRF guard, secret masking, mock adapters labelled, `detectDueDate` keeps raw Persian phrase, **model/license gate** |
-| `services/api` | 31 | auth + workspace isolation, the operator console (inline script compiled with `vm.Script`, XSS-safe rendering, the exact payloads it sends proven against the API, and the pending-signature line it renders), minutes approval (no signature without a confirmed attendee, only the signer can withdraw, `approved_*` cannot be written through the draft body), minutes draft PUT (revision conflict, draft must reach the rendered document, attendance lists correct section ۲ without deleting anyone), 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
+| `services/api` | 32 | auth + workspace isolation, the operator console (inline script compiled with `vm.Script`, XSS-safe rendering, the exact payloads it sends proven against the API, and the pending-signature line it renders, and the 409 path that must preserve the operator's typed roster), minutes approval (no signature without a confirmed attendee, only the signer can withdraw, `approved_*` cannot be written through the draft body), minutes draft PUT (revision conflict, draft must reach the rendered document, attendance lists correct section ۲ without deleting anyone), 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
 | `apps/web` | 27 | RTL/offline document, **signature state read from the document (`chair_signed`/`pending_signatures`), never re-derived in the browser**, **section ۱۱ approval guarded by section ۲ and stamped in Jalali**, **section ۲ roster from the draft (was an empty roster before)**, consent gate blocks recording, tab-audio error is explicit, no XSS sink, versioned storage, export surface, dark/RTL tokens, **a11y (skip link, aria-current, labelled icon buttons, img alt), PWA status surface, Jalali list dates through the shared calendar, designed empty states** |
 | `apps/desktop` | 26 | Rust↔contracts field parity, wire tags, 5–15 s chunk rule, atomic+fsync+journal queue, gap≠silence, coverage math, FTS5/FK schema, loopback-only companion, schema-exact chunk body, command surface = UI bridge, CSP + no fs/http/shell caps, whisper behind a feature |
 | `test/` (repo-level CI) | 16 | workflow YAML validity, no empty `with:`, pinned actions, every referenced npm script exists, root `npm ci` only, wrapper-before-gradlew ordering, tauri CLI present, spec guards |
 | `apps/android` | 25 | manifest/permissions, the pending-signature row read from the server document (no local inference; fa+en string present), every suspend call proven to sit inside a coroutine (the class of error CI caught twice), minutes writes (attendance save + sign + withdraw, all optimistic-locked via `expected_revision`), minutes tab renders the server template (`MinutesClient` never re-derives Jalali/duration), no composable call inside a coroutine, MeetingDao.latestId, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity, **the Compose Compiler Gradle plugin coordinate that CI proved** |
-| **total** | **163** | |
+| **total** | **164** | |
 | **plus native (CI)** | **45 Rust + 21 Kotlin** | run 52380885329 |
-| **automated tests across toolchains** | **229** | 163 Node + 45 Rust + 21 Kotlin |
+| **automated tests across toolchains** | **230** | 164 Node + 45 Rust + 21 Kotlin |
 
 ### Native suites — what the runners actually executed
 
@@ -130,7 +131,7 @@ a browser's; a11y is source-level, not an audited WCAG pass with a screen reader
 | **Decision/task recall ≥ 95% on a validated corpus** | ⏳ **not measured** | needs a consented Persian corpus + human reference; nothing in the repo claims a number |
 | **Persian WER target after baseline** | ⏳ **not measured** | no weights downloaded, no engine run (§5/§13 forbid inventing a baseline) |
 | **DER for diarization, RTF, RAM** | ⏳ **not measured** | no diarization model bundled (`capabilities.diarization: false`) |
-| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | 163 Node tests locally + **45 Rust and 21 Kotlin tests green on CI runners** (run 52380885329) = 183 |
+| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | 164 Node tests locally + **45 Rust and 21 Kotlin tests green on CI runners** (run 52380885329) = 183 |
 | Integration: record/process/import, mock + real opt-in, DB migration, retry/resume, conflict, Persian export | ◐ | mock + opt-in paths tested; **DB migration** tested in `db.rs` (cargo, unexecuted here); real import decode needs FFmpeg → BLOCKERS §6 |
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
@@ -189,7 +190,7 @@ a browser's; a11y is source-level, not an audited WCAG pass with a screen reader
 
 ```bash
 npm install
-npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 163 pass
+npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 164 pass
 npm run check:native                              # 12 Rust + 16 Kotlin files
 npm run models:report                             # installable 0 until hashes are measured
 npm audit                                         # 0 vulnerabilities

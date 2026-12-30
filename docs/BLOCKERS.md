@@ -122,13 +122,19 @@
 
 ## 23. Operator console minutes panel — limits (added 2026-12-30)
 
-1. **The console script is compile-checked, not browser-run.** `services/api/test/api.test.mjs`
+1. **The console script is compile-checked, not browser-run.** *(and the check has earned its keep
+   twice: the same `\n`-inside-a-template-literal escape bug appeared again while adding the conflict
+   panel, and `not ok` fired before any browser was involved)* `services/api/test/api.test.mjs`
    extracts the inline `<script>` and builds a `node:vm` Script from it — that already caught one
    real bug (a `\n` inside the outer template literal emitted broken JS). There is no DOM, no
    Playwright/jsdom run, so layout, `fetch` behaviour and the click handlers have never executed.
-2. **No approval workflow for a room of people.** The panel signs as one named person per click and
+2. **Conflict handling is console-only.** The 409 diff/merge that keeps the operator's roster lives in
+   `services/api/src/console.ts`. The web app (`apps/web`) still has no conflict UI at all: it is
+   single-writer/local-only, so the risk there is losing an edit to `localStorage` churn rather than a
+   server 409 — untested by anything.
+3. **No approval workflow for a room of people.** The panel signs as one named person per click and
    cannot show "who still has to sign"; it is an operator tool, not a signature ceremony.
-3. **The console talks to the loopback API only.** It cannot read the browser-local web app data
+4. **The console talks to the loopback API only.** It cannot read the browser-local web app data
    (`localStorage`/IndexedDB), so a meeting recorded purely in the web app must be pushed to the
    companion before its minutes appear here. Web→API sync does not exist in either direction yet.
 

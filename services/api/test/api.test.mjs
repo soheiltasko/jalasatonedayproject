@@ -1598,3 +1598,32 @@ test('minutes respect workspace isolation', async () => {
   assert.equal(other.statusCode, 404, 'another workspace must not read the minutes');
   assert.equal(otherWrite.statusCode, 404, 'another workspace must not write the minutes');
 });
+
+test('a revision conflict keeps the operator\u2019s text instead of silently reloading', async () => {
+  const built = await makeApp();
+  const html = (await built.app.inject({ method: 'GET', url: '/' })).body;
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.doesNotThrow(() => new vm.Script(script), 'console script must still parse');
+
+  // 409 used to call mnGet(), which overwrote both textareas \u2014 the typed roster was lost with only a
+  // toast as evidence. The conflict path must reload for *display* only.
+  const conflict = script.match(/if \(res\.status === 409\) \{[\s\S]*?\n  \}/);
+  assert.ok(conflict, 'the 409 branch exists');
+  assert.ok(conflict[0].includes('mnGet(true)'), 'a conflict reloads with keepText');
+  assert.ok(!/await mnGet\(\);/.test(conflict[0]), 'a conflict must not clobber the editor');
+  assert.match(script, /if \(!keepText\) \{/, 'textarea writes are gated on keepText');
+  assert.match(script, /mnRev = res\.body\.draft\.revision;[\s\S]{0,80}mnMine = null;[\s\S]{0,40}return res\.body;/, 'an accepted write clears the conflict');
+
+  // what changed must be shown on both sides, including what the save would delete
+  assert.match(script, /onlyMine/);
+  assert.match(script, /onlyServer/);
+  // the console source writes ZWNJ as a JS escape, so match the parts around it
+  assert.match(script, /\u0641\u0642\u0637 \u062f\u0631 \u0633\u0631\u0648\u0631 \u0647\u0633\u062a \(\u0628\u0627 \u0630\u062e\u06cc\u0631\u0647 \u062d\u0630\u0641 \u0645\u06cc/);
+  assert.match(script, /تضاد نسخه — آنچه در کادرها نوشته/);
+
+  // replacing the text has to be an explicit operator action, never a side effect
+  assert.match(html, /<button id="mn-adopt"[^>]*hidden>/);
+  assert.match(html, /<pre id="mn-conflict"/);
+  assert.match(script, /document\.getElementById\('mn-adopt'\)\.addEventListener/);
+  assert.match(script, /mn-present'\)\.value = mnServer\.present/);
+});
