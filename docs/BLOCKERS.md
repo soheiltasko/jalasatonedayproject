@@ -102,12 +102,15 @@
 
 ## 21. Minutes-draft / Jalali-UI / Android-minutes pass — still unverified (added 2026-12-30)
 
-1. **The Android minutes screen was never compiled in this sandbox.** `MinutesClient.kt` and the
-   minutes tab in `MainActivity.kt` are new Kotlin; there is no JDK/Android SDK here, so the only
-   compile proof is the CI Android runner (`:app:testDebugUnitTest` + `:app:assembleDebug`). The
-   Node contract test guards the shape (server-driven titles, no local Jalali, no composable call
-   inside a coroutine) and `npm run check:native` guards brace/paren balance, but a kotlinc type
-   error can only be caught on the runner. No handset run, no screenshot, no instrumentation test.
+1. **The Android minutes screen is compile-proved only on a runner, never on a handset.**
+   `MinutesClient.kt` and the minutes tab in `MainActivity.kt` cannot be compiled here (no JDK or
+   Android SDK in this sandbox). Run 52644301768 caught one real kotlinc error
+   (`stringResource()` inside `remember { }`) which run 52645179756 then proved fixed: 3/3 jobs green,
+   21 Kotlin tests, debug APK built. Still open: **no device run, no screenshot, no instrumentation
+   test**, and the two Room/KSP warnings visible in `ci-logs/android.md` (`meeting_id` is a foreign
+   key that is not indexed in `Entities.kt:137` and `:172`) were deliberately left alone — adding an
+   `@Index` changes the Room schema and needs a migration + regenerated schema JSON, which cannot be
+   verified without the Android toolchain.
 2. **Concurrent draft editing is proven only as optimistic locking.** The 409 path and
    `details.current_revision` are unit-tested; the human workflow ("someone else changed the
    minutes, now what") is not designed or tested in any UI.
