@@ -71,6 +71,8 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | 52646913984 | **success** | **success** | **success** | **3/3 jobs green at `7de1930`** — section ۲ attendance slice: 153 Node tests (api 27, web 25), 21 Kotlin tests + APK, 45 cargo tests |
 | 52647687047 | **success** | **success** | **success** | docs-only CI ledger (`84face3`) |
 | 52648480142 | **success** | **success** | **success** | **3/3 jobs green at `e1b198b`** — section ۱۱ approval slice: 155 Node tests (api 28, web 26), 21 Kotlin tests + APK, 45 cargo tests |
+| 52650825843 | **success** | failure: 4× `withContext(...)` called from a non-suspend `onClick` lambda | **success** | log came back via `ci-logs/android.md` (`f095318`); each writer block now opens `CoroutineScope(Dispatchers.IO).launch { }` and a new local guard rejects the pattern |
+| 52651772120 | **success** | **success** | **success** | **3/3 jobs green at `e2b0397`** — Android minutes write path (attendance + sign + withdraw), 157 Node tests, 21 Kotlin tests + APK |
 
 ### Minutes slice (draft persistence, Jalali in the web list, Android minutes tab)
 

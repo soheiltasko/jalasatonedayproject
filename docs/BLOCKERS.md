@@ -124,16 +124,21 @@
 
 1. **The Android minutes screen is compile-proved only on a runner, never on a handset.**
    `MinutesClient.kt` and the minutes tab in `MainActivity.kt` cannot be compiled here (no JDK or
-   Android SDK in this sandbox). Run 52644301768 caught one real kotlinc error
-   (`stringResource()` inside `remember { }`) which run 52645179756 then proved fixed: 3/3 jobs green,
-   21 Kotlin tests, debug APK built. Still open: **no device run, no screenshot, no instrumentation
+   Android SDK in this sandbox). Two real kotlinc error classes were caught by the runner and are now
+   guarded locally: `stringResource()` inside `remember { }` (run 52644301768, fixed on 52645179756)
+   and four `withContext(...)` calls written straight into an `onClick = { ... }` lambda, i.e. outside
+   any coroutine (run 52650825843, fixed on 52651772120 — Android, Node and Windows all green).
+   `android-contract.test.mjs` now brace-matches `launch {`/`remember {`/`suspend fun` ranges and
+   rejects both patterns; each guard was verified to fail against the re-introduced bug. Still open: **no device run, no screenshot, no instrumentation
    test**, and the two Room/KSP warnings visible in `ci-logs/android.md` (`meeting_id` is a foreign
    key that is not indexed in `Entities.kt:137` and `:172`) were deliberately left alone — adding an
    `@Index` changes the Room schema and needs a migration + regenerated schema JSON, which cannot be
    verified without the Android toolchain.
-2. **Concurrent draft editing is proven only as optimistic locking.** The 409 path and
-   `details.current_revision` are unit-tested; the human workflow ("someone else changed the
-   minutes, now what") is not designed or tested in any UI.
+2. **Concurrent draft editing is proven as optimistic locking, and only that.** The 409 path and
+   `details.current_revision` are unit-tested, and the Android tab shows a distinct message
+   ("نسخهٔ شما قدیمی است — صورت‌جلسه را دوباره بارگذاری کنید") instead of overwriting. What does not
+   exist: a diff between the two versions, an merge/retry affordance, or any conflict UI in the web
+   app — so the recovery step is still "press reload and hope your typing survives".
 3. **Accessibility is source-level, not an audited pass.** The web tests assert a skip link,
    `aria-current`, `role="alert"` and labelled icon buttons, and the stylesheet ships
    `:focus-visible` + `prefers-reduced-motion`. There has been **no** NVDA/screen-reader walkthrough,
