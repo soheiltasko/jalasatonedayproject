@@ -67,6 +67,8 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | 52641504874 | **success** | **success** | **success** | **3/3 jobs green at `f87cf66`** — the minutes/export/brand slice and the re-recorded Persian sample voice |
 | 52644301768 | **success** | failure: `:app:compileDebugKotlin` → **one** kotlinc error — `MainActivity.kt:206` `@Composable invocations can only happen from the context of a @Composable function` (`stringResource()` used inside `remember { mutableStateOf(...) }`) | **success** | the minutes-draft + Jalali-web + Android-minutes slice. The log came back through `ci-logs/android.md` (commit `db83754`); the string was hoisted into the composable body and `android-contract.test.mjs` now brace-matches every `remember {`/`launch {` block and rejects composable calls inside it — the guard was verified to fail on the original bug before the fix was restored |
 | 52645179756 | **success** | **success** | **success** | **3/3 jobs green at `01ed256`** — the Android job compiled `MinutesClient.kt` + the minutes tab and ran 21 Kotlin tests, then built the debug APK |
+| 52645970395 | **success** | **success** | **success** | docs-only evidence ledger (`6317a1c`) |
+| 52646913984 | **success** | **success** | **success** | **3/3 jobs green at `7de1930`** — section ۲ attendance slice: 153 Node tests (api 27, web 25), 21 Kotlin tests + APK, 45 cargo tests |
 
 ### Minutes slice (draft persistence, Jalali in the web list, Android minutes tab)
 
