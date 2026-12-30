@@ -4,6 +4,7 @@ import {
   validateActionItem,
   type ArtifactType,
   type Meeting,
+  type Participant,
 } from '@meeting-intel/contracts';
 import {
   buildMinutesDocument,
@@ -23,9 +24,12 @@ import {
   type MinutesInput,
 } from '@meeting-intel/export';
 import { computeCoverageSummary } from '@meeting-intel/contracts';
+
+/** The role the minutes template treats as absence (section ۲ split in packages/export). */
+const ABSENT_ROLE = '\u063a\u0627\u06cc\u0628';
 import { ApiFailure } from '../errors.js';
 import { requirePrincipal } from '../security.js';
-import type { SegmentRecord } from '../store.js';
+import type { MinutesDraftRecord, SegmentRecord } from '../store.js';
 import type { RouteCtx } from '../context.js';
 import {
   actionItemSchema,
@@ -350,7 +354,10 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
     const draft = store.minutesDrafts.get(meeting.id);
     return {
       meeting: redact ? { ...meeting, title: meeting.title } : meeting,
-      participants,
+      // Section ۲ is a statement about who actually attended, so the saved draft wins over the
+      // diarization-derived roster - but it only ever corrects attendance; it never deletes a
+      // participant, and anyone the secretary did not name keeps their recorded state.
+      participants: mergeRoster(participants, meeting.id, draft),
       speakers,
       segments,
       actionItems: items,
@@ -383,6 +390,48 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
       },
       attachments: ['minutes.md', 'minutes.html', 'minutes.docx', 'transcript.txt', 'actions.csv', 'manifest.json'],
     };
+  }
+
+  /**
+   * Apply the saved draft's attendance lists to the roster of section ۲.
+   *
+   * Rules that keep the document honest:
+   * - a name that matches an existing participant (trimmed, case-folded) only has its attendance
+   *   corrected; display name, role and any diarization link survive;
+   * - a name that matches nobody is added as an unlinked participant (`confirmed: true`), so the
+   *   appendix can still show that no audio was mapped to them;
+   * - an absent name wins over a present one, because "غایب" is the stronger claim;
+   * - nobody is ever removed, and a draft without lists changes nothing at all.
+   */
+  function mergeRoster(
+    roster: Participant[],
+    meetingId: string,
+    draft?: MinutesDraftRecord,
+  ): Participant[] {
+    const present = draft?.present ?? [];
+    const absent = draft?.absent ?? [];
+    if (!present.length && !absent.length) return roster;
+    const key = (value: string): string => value.trim().toLocaleLowerCase('fa');
+    const presentSet = new Set(present.map(key));
+    const absentSet = new Set(absent.map(key));
+    const merged = roster.map((person) => {
+      const name = key(person.display_name);
+      if (absentSet.has(name)) return { ...person, role: ABSENT_ROLE, confirmed: false };
+      if (presentSet.has(name)) return { ...person, confirmed: true };
+      return person;
+    });
+    const known = new Set(merged.map((person) => key(person.display_name)));
+    for (const name of absent) {
+      if (!name.trim() || known.has(key(name))) continue;
+      known.add(key(name));
+      merged.push({ id: `roster:${meetingId}:a:${name}`, meeting_id: meetingId, display_name: name.trim(), role: ABSENT_ROLE, confirmed: false });
+    }
+    for (const name of present) {
+      if (!name.trim() || known.has(key(name))) continue;
+      known.add(key(name));
+      merged.push({ id: `roster:${meetingId}:p:${name}`, meeting_id: meetingId, display_name: name.trim(), role: null, confirmed: true });
+    }
+    return merged;
   }
 
   function minutesFor(meeting: Meeting, redact: boolean): MinutesDocument {
@@ -514,6 +563,8 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
         agenda: list('agenda'),
         decisions: list('decisions'),
         risks: list('risks'),
+        present: list('present'),
+        absent: list('absent'),
         next_topic: (body.next_topic as string | undefined) ?? null,
         next_at: (body.next_at as string | undefined) ?? null,
       },

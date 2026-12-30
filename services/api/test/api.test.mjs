@@ -1124,6 +1124,81 @@ test('the docx export is a readable OOXML package with right-to-left markup', as
   assert.match(xml, /جلسهٔ تست/);
 });
 
+test('the attendance lists in the draft correct section 2 without deleting anyone', async () => {
+  const built = await makeApp();
+  const seeded = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: {
+      title: 'شورای محصول',
+      participants: [
+        { display_name: 'سارا احمدی', role: 'رئیس جلسه' },
+        { display_name: 'امیر رضایی', role: 'عضو' },
+        { display_name: 'نرگس کریمی', role: 'عضو' },
+      ],
+    },
+  });
+  const meeting = seeded.json().meeting;
+  const before = await built.app.inject({
+    method: 'GET',
+    url: `/v1/meetings/${meeting.id}/minutes`,
+    headers: AUTH,
+  });
+  // created participants are not confirmed attendees, so they start in "unconfirmed"
+  assert.equal(before.json().document.roster.unconfirmed.length, 3, 'nobody is confirmed yet');
+  assert.equal(before.json().document.roster.present.length, 0);
+
+  const emptyName = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/meetings/${meeting.id}/minutes`,
+    headers: AUTH,
+    payload: { present: [''], expected_revision: 0 },
+  });
+  assert.equal(emptyName.statusCode, 400, 'a blank name is rejected, not silently dropped');
+  assert.equal(emptyName.json().error.code, 'VALIDATION_FAILED');
+
+  const saved = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/meetings/${meeting.id}/minutes`,
+    headers: AUTH,
+    payload: {
+      // trimmed and duplicated names must not create ghost rows
+      present: ['  سارا احمدی ', 'سارا احمدی', 'پیمان قادری', 'نرگس کریمی'],
+      absent: ['امیر رضایی', 'نرگس کریمی'],
+      expected_revision: 0,
+    },
+  });
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.deepEqual(
+    saved.json().draft.present,
+    ['سارا احمدی', 'پیمان قادری', 'نرگس کریمی'],
+    'names are trimmed and de-duplicated on write',
+  );
+  const roster = saved.json().document.roster;
+  const namesOf = (list) => list.map((entry) => entry.name);
+  assert.equal(roster.present.length, 2, 'the duplicated name must not create a second row');
+  assert.ok(namesOf(roster.present).includes('سارا احمدی'), roster.present);
+  assert.ok(namesOf(roster.present).includes('پیمان قادری'), 'a name with no participant row is added, not ignored');
+  assert.deepEqual(namesOf(roster.absent).slice().sort(), ['امیر رضایی', 'نرگس کریمی'].sort());
+  assert.deepEqual(namesOf(roster.unconfirmed), [], 'everyone else was named in one of the lists');
+  assert.ok(namesOf(roster.absent).includes('نرگس کریمی'), 'a name in both lists is recorded as absent');
+  const sarah = roster.present.find((entry) => entry.name === 'سارا احمدی');
+  assert.equal(sarah.role, 'رئیس جلسه', 'attendance correction must not erase the role');
+
+  // an empty draft list must not silently clear the attendance the secretary already fixed
+  const cleared = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/meetings/${meeting.id}/minutes`,
+    headers: AUTH,
+    payload: { chair: 'سارا احمدی', expected_revision: 1 },
+  });
+  assert.equal(cleared.statusCode, 200, cleared.body);
+  assert.deepEqual(cleared.json().draft.present, [], 'omitted lists reset to empty (last write wins)');
+  assert.equal(cleared.json().document.roster.unconfirmed.length, 3, 'and the roster falls back to the store');
+  assert.equal(cleared.json().document.roster.present.length, 0);
+});
+
 test('the minutes draft round-trips and refuses stale writes', async () => {
   const built = await makeApp();
   const seeded = await built.app.inject({

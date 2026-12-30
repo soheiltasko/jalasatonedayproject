@@ -308,6 +308,8 @@ export const minutesDraftSchema = {
     location: { type: ['string', 'null'], maxLength: 200 },
     classification: { type: 'string', enum: ['\u0639\u0645\u0648\u0645\u06cc', '\u062f\u0627\u062e\u0644\u06cc', '\u0645\u062d\u0631\u0645\u0627\u0646\u0647'] },
     summary: { type: ['string', 'null'], maxLength: 4000 },
+    present: minutesListField(40),
+    absent: minutesListField(40),
     agenda: minutesListField(30),
     decisions: minutesListField(50),
     risks: minutesListField(30),

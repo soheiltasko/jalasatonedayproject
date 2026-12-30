@@ -184,6 +184,14 @@
 | Web minutes/audio | 7 tests: PWA manifest/icons, SW bypass rules, index.html metadata, panel export paths, extractive label, audio setup persistence, no untranslated/CJK copy | real device meter test with a loudspeaker; browser print preview |
 | Brand | desktop/android tests assert committed artwork and that the placeholder generator cannot overwrite it | visual check on a Windows taskbar + Android launcher |
 
+## Guards added from the attendance (section ۲) pass
+
+| area | automated | manual / open |
+|---|---|---|
+| Attendance merge | api test (suite 27): trimmed + duplicated names collapse to one row; a name with no participant row is **added**; a name in both lists is recorded **absent**; unlisted people stay `unconfirmed`; omitting the lists resets them and falls back to the store | confirming a real room of people on paper |
+| Web roster editor | web test (suite 25): `rosterFromDraft` feeds `buildMinutesDocument`, absent wins over present, Persian case-fold dedup, Persian labels for both fields, an empty roster is announced | typing 20 names on a phone keyboard |
+| Contract | `present`/`absent` exist in `MinutesDraftInput`; a blank name is rejected with `400 VALIDATION_FAILED`; the PUT description states the merge rules | — |
+
 ## Guards added from the minutes-draft / Jalali-UI / Android-minutes pass
 
 | area | automated | manual / open |

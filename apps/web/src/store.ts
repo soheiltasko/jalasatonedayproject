@@ -54,6 +54,13 @@ export interface MinutesDraft {
   decisions?: string[];
   risks?: string[];
   agenda?: string[];
+  /**
+   * Section ۲ of the minutes template. The browser has no directory of people, so the secretary
+   * types the names: `present` are the confirmed attendees and `absent` those who were expected.
+   * Nothing here is inferred from audio — an unmapped speaker label is not a person.
+   */
+  present?: string[];
+  absent?: string[];
   nextTopic?: string;
   nextAt?: string;
 }

@@ -72,6 +72,21 @@ export interface JobRecord extends Job {
  * Human minute fields kept server-side so the same draft survives across devices
  * (web, desktop companion, Android). Everything else in the minute is derived.
  */
+/** Names are trimmed, de-duplicated case-insensitively and empty entries dropped. */
+function cleanNames(value: readonly string[] | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of value ?? []) {
+    const name = (entry ?? '').trim();
+    if (!name) continue;
+    const key = name.toLocaleLowerCase('fa');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
 export interface MinutesDraftRecord {
   meeting_id: UUID;
   workspace_id: UUID;
@@ -83,6 +98,9 @@ export interface MinutesDraftRecord {
   agenda: string[];
   decisions: string[];
   risks: string[];
+  /** Section ۲: names the secretary confirmed present / absent, overriding attendance guesses. */
+  present: string[];
+  absent: string[];
   next_topic: string | null;
   next_at: string | null;
   revision: number;
@@ -771,6 +789,8 @@ export class MemoryStore {
       agenda: draft.agenda ?? [],
       decisions: draft.decisions ?? [],
       risks: draft.risks ?? [],
+      present: cleanNames(draft.present),
+      absent: cleanNames(draft.absent),
       next_topic: draft.next_topic ?? null,
       next_at: draft.next_at ?? null,
       revision: (existing?.revision ?? 0) + 1,
@@ -798,6 +818,8 @@ export class MemoryStore {
       agenda: [],
       decisions: [],
       risks: [],
+      present: [],
+      absent: [],
       next_topic: null,
       next_at: null,
       revision: 0,

@@ -348,7 +348,8 @@ export const OPENAPI_SPEC = {
         tags: ['outputs'],
         summary: 'ذخیرهٔ بخش‌های انسانی صورت‌جلسه',
         description:
-          'فقط فیلدهای انسانی (رئیس/دبیر جلسه، محل، محرمانگی، خلاصه، دستور جلسه، تصمیم‌ها، ریسک‌ها، جلسهٔ بعد) ذخیره می‌شوند. ' +
+          'فقط فیلدهای انسانی (رئیس/دبیر جلسه، محل، محرمانگی، حاضرین/غایبین، خلاصه، دستور جلسه، تصمیم‌ها، ریسک‌ها، جلسهٔ بعد) ذخیره می‌شوند. ' +
+          'فهرست حاضرین/غایبین بخش ۲ را اصلاح می‌کند: نام‌های مطابقی شرکت‌کنندهٔ موجود فقط وضعیت حضورشان عوض می‌شود (نقش و پیوند گوینده می‌ماند)، و کسی حذف نمی‌شود. ' +
           'سایر بندهای سند همیشه از داده‌های ضبط و رونویسی مشتق می‌شوند.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: {
@@ -366,7 +367,8 @@ export const OPENAPI_SPEC = {
           },
           '401': errorResponse,
           '409': errorResponse,
-          '422': errorResponse,
+          // VALIDATION_FAILED maps to 400 in errors.ts, like every other route
+          '400': errorResponse,
         },
       },
     },
@@ -772,6 +774,18 @@ export const OPENAPI_SPEC = {
           agenda: { type: 'array', maxItems: 30, items: { type: 'string', maxLength: 500 } },
           decisions: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 500 } },
           risks: { type: 'array', maxItems: 30, items: { type: 'string', maxLength: 500 } },
+          present: {
+            type: 'array',
+            maxItems: 40,
+            items: { type: 'string', maxLength: 120 },
+            description: 'حاضرینی که دبیر جلسه تأیید کرده؛ بخش ۲ صورت‌جلسه را اصلاح می‌کند و کسی را حذف نمی‌کند',
+          },
+          absent: {
+            type: 'array',
+            maxItems: 40,
+            items: { type: 'string', maxLength: 120 },
+            description: 'غایبین؛ اگر نامی در هر دو فهرست باشد، «غایب» برنده است',
+          },
           next_topic: { type: ['string', 'null'], maxLength: 300 },
           next_at: { type: ['string', 'null'], maxLength: 40 },
           expected_revision: { type: 'integer', minimum: 0, description: 'برای جلوگیری از بازنویسی نسخهٔ قدیمی' },

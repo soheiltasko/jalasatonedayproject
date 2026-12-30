@@ -309,3 +309,18 @@ test('the stylesheet ships focus rings, reduced motion and RTL-safe insets', () 
   assert.match(css, /\.audio-meter/);
   assert.doesNotMatch(css, /@import\s+url\(['"]?https?:/);
 });
+
+test('section ۲ (attendance) is filled from the draft, not left empty', () => {
+  assert.match(minutes, /participants: rosterFromDraft\(record\.meeting\.id, draft\)/, 'the roster must reach the document');
+  assert.doesNotMatch(minutes, /participants: \[\]/, 'an empty roster was the old defect');
+  assert.match(minutes, /export function rosterFromDraft/);
+  assert.match(minutes, /role: 'غایب'/, 'absent must use the role the template splits on');
+  assert.match(minutes, /confirmed: true/);
+  assert.match(minutes, /toLocaleLowerCase\('fa'\)/, 'Persian names are de-duplicated case-folded');
+  assert.match(store, /present\?: string\[\]/);
+  assert.match(store, /absent\?: string\[\]/);
+  assert.ok(minutes.includes('حاضرین تأییدشده (هر خط یک نفر)'), 'the field must be labelled in Persian');
+  assert.ok(minutes.includes('غایبین (هر خط یک نفر)'));
+  assert.ok(minutes.includes('بخش ۲ (حاضرین و غایبین) هنوز خالی است'), 'an empty roster has to be announced');
+  assert.match(css, /\.field-grid/);
+});

@@ -444,3 +444,5 @@ html, body, #root {
 .empty-state h2 { margin: 4px 0 0; font-size: 19px; }
 .empty-state .welcome-hero { max-width: 520px; }
 .badge button, button.badge { cursor: pointer; font-family: inherit; }
+
+.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }

@@ -31,7 +31,51 @@ import {
   type MinutesClassification,
   type MinutesDocument,
 } from '@meeting-intel/export';
-import { computeCoverageSummary } from '@meeting-intel/contracts';
+import { computeCoverageSummary, type Participant } from '@meeting-intel/contracts';
+
+/**
+ * The roster for section ۲, built from what the secretary typed. The browser keeps no directory
+ * of people, so this is the only honest source: names a human confirmed. Names are trimmed and
+ * de-duplicated case-insensitively, and an `absent` name always wins over `present` — marking
+ * someone present who was not is the more damaging error.
+ */
+export function rosterFromDraft(
+  meetingId: string,
+  draft: Pick<MinutesDraft, 'present' | 'absent'>,
+): Participant[] {
+  const clean = (values: readonly string[] | undefined): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const value of values ?? []) {
+      const name = (value ?? '').trim();
+      if (!name) continue;
+      const key = name.toLocaleLowerCase('fa');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+    }
+    return out;
+  };
+  const absent = clean(draft.absent);
+  const absentKeys = new Set(absent.map((name) => name.toLocaleLowerCase('fa')));
+  const present = clean(draft.present).filter((name) => !absentKeys.has(name.toLocaleLowerCase('fa')));
+  return [
+    ...present.map((name) => ({
+      id: `draft-present:${name}`,
+      meeting_id: meetingId,
+      display_name: name,
+      role: null,
+      confirmed: true,
+    })),
+    ...absent.map((name) => ({
+      id: `draft-absent:${name}`,
+      meeting_id: meetingId,
+      display_name: name,
+      role: 'غایب',
+      confirmed: false,
+    })),
+  ];
+}
 
 function downloadBytes(filename: string, bytes: Uint8Array, mime: string): void {
   const blob = new Blob([bytes.slice().buffer as ArrayBuffer], { type: mime });
@@ -99,7 +143,9 @@ export function MinutesPanel({
       .map((span) => ({ start_ms: span.start_ms, end_ms: span.end_ms, reason: span.reason }));
     return buildMinutesDocument({
       meeting: { ...record.meeting, timezone: timezone || record.meeting.timezone },
-      participants: [],
+      // Section ۲ used to print an empty roster on the web. The draft is now the roster source,
+      // because the browser has no participant directory to read.
+      participants: rosterFromDraft(record.meeting.id, draft),
       speakers: record.speakers,
       segments: record.segments,
       actionItems: record.actionItems,
@@ -139,13 +185,19 @@ export function MinutesPanel({
   }, [record, draft, timezone]);
 
   const listField = (
-    key: 'agenda' | 'decisions' | 'risks',
+    key: 'agenda' | 'decisions' | 'risks' | 'present' | 'absent',
     value: string[] | undefined,
     onChange: (items: string[]) => void,
   ) => (
     <div>
       <label className="field-label" htmlFor={`minutes-${key}`}>
-        {key === 'decisions' ? 'تصمیم‌ها (هر خط یک تصمیم)' : key === 'risks' ? 'ریسک‌ها و موانع' : 'دستور جلسه'}
+        {key === 'decisions'
+          ? 'تصمیم‌ها (هر خط یک تصمیم)'
+          : key === 'risks'
+            ? 'ریسک‌ها و موانع'
+            : key === 'present'
+              ? 'حاضرین تأییدشده (هر خط یک نفر)'
+              : 'غایبین (هر خط یک نفر)'}
       </label>
       <textarea
         id={`minutes-${key}`}
@@ -153,7 +205,15 @@ export function MinutesPanel({
         rows={3}
         value={(value ?? []).join('\n')}
         onChange={(event) => onChange(event.target.value.split('\n').map((line) => line.trim()).filter(Boolean))}
-        placeholder={key === 'decisions' ? 'مثلاً: محدودکنندهٔ صدا روی همهٔ ضبط‌ها فعال شود' : ''}
+        placeholder={
+          key === 'decisions'
+            ? 'مثلاً: محدودکنندهٔ صدا روی همهٔ ضبط‌ها فعال شود'
+            : key === 'present'
+              ? 'مثلاً: سارا احمدی'
+              : key === 'absent'
+                ? 'مثلاً: امیر رضایی'
+                : ''
+        }
       />
     </div>
   );
@@ -341,6 +401,17 @@ export function MinutesPanel({
           {listField('agenda', draft.agenda ?? [], (items) => onDraftChange({ ...draft, agenda: items }))}
           {listField('decisions', draft.decisions ?? [], (items) => onDraftChange({ ...draft, decisions: items }))}
           {listField('risks', draft.risks ?? [], (items) => onDraftChange({ ...draft, risks: items }))}
+          <div className="field-grid">
+            {listField('present', draft.present ?? [], (items) => onDraftChange({ ...draft, present: items }))}
+            {listField('absent', draft.absent ?? [], (items) => onDraftChange({ ...draft, absent: items }))}
+          </div>
+          {document_.roster.present.length + document_.roster.absent.length + document_.roster.unconfirmed.length ===
+            0 && (
+            <p className="field-hint">
+              بخش ۲ (حاضرین و غایبین) هنوز خالی است؛ نام‌ها را وارد کنید تا صورت‌جلسه بدون فهرست حضور
+              چاپ نشود.
+            </p>
+          )}
         </div>
       )}
 
