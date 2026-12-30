@@ -98,6 +98,16 @@ done
 curl -s -H "$T" http://127.0.0.1:8787/v1/meetings/$M/coverage | jq .overall
 curl -s -H "$T" "http://127.0.0.1:8787/v1/meetings/$M/transcripts?normalized=true" | jq .segment_count
 curl -s -X POST -H "$T" -H "$H" -d '{"format":"markdown"}' http://127.0.0.1:8787/v1/meetings/$M/exports | jq .export
+
+# ۵) صورت‌جلسهٔ استاندارد (قالب 2026.1) — خواندن و ذخیرهٔ پیش‌نویس
+curl -s -H "$T" -H "$H" http://127.0.0.1:8787/v1/meetings/$M/minutes | jq '.template_version, .sections[0].title_fa, .draft, .document.dates'
+curl -s -X PUT -H "$T" -H "$H" http://127.0.0.1:8787/v1/meetings/$M/minutes \
+  -d '{"chair":"مریم احمدی","secretary":"علی رضایی","location":"اتاق ۳","classification":"محرمانه",
+       "agenda":["بررسی بودجه","تأیید قرارداد"],"decisions":["بودجه ۱۲٪ افزایش یافت"],
+       "risks":["تأخیر در تحویل"],"next_topic":"بازبینی قرارداد","next_at":"2026-04-04T06:30:00Z",
+       "expected_revision":0}' | jq '.draft.revision, .document.dates.jalali'
+# ۴۰۹ → error.code = REVISION_CONFLICT (با details.current_revision); ۴۲۲ → VALIDATION_FAILED
+# قالب‌های باینری: format=docx|zip با content_base64 برمی‌گردند؛ format=pdf عمداً پشتیبانی نمی‌شود.
 curl -s -X POST -H "$T" -H "$H" -d '{"question":"قرار است چه کاری انجام شود؟"}' \
   http://127.0.0.1:8787/v1/meetings/$M/ask | jq '{has_evidence, citations: (.citations|length)}'
 ```

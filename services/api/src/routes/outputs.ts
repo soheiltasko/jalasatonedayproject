@@ -33,6 +33,7 @@ import {
   artifactGenerateSchema,
   askSchema,
   exportCreateSchema,
+  minutesDraftSchema,
 } from '../schemas.js';
 
 export const EXPORT_FORMATS = [
@@ -346,16 +347,26 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
     const coverage = computeCoverageSummary(spans, store.totalMeetingDurationMs(meeting.id));
     const track = [...store.tracks.values()].find((t) => t.meeting_id === meeting.id);
 
+    const draft = store.minutesDrafts.get(meeting.id);
     return {
       meeting: redact ? { ...meeting, title: meeting.title } : meeting,
       participants,
       speakers,
       segments,
       actionItems: items,
-      summary: summaryArtifact?.text ?? summaryArtifact?.summary ?? null,
-      keyPoints: asStrings(agendaArtifact),
-      decisions: (Array.isArray(decisionsArtifact) ? (decisionsArtifact as MinutesInput['decisions']) : undefined) ?? undefined,
-      risks: asStrings(risksArtifact),
+      summary: draft?.summary ?? summaryArtifact?.text ?? summaryArtifact?.summary ?? null,
+      keyPoints: draft?.agenda?.length ? draft.agenda : asStrings(agendaArtifact),
+      agenda: (draft?.agenda ?? []).map((title) => ({ title })),
+      decisions: draft?.decisions?.length
+        ? draft.decisions.map((text) => ({ text }))
+        : (Array.isArray(decisionsArtifact) ? (decisionsArtifact as MinutesInput['decisions']) : undefined) ?? undefined,
+      risks: draft?.risks?.length ? draft.risks : asStrings(risksArtifact),
+      chair: draft?.chair ?? null,
+      secretary: draft?.secretary ?? null,
+      location: draft?.location ?? null,
+      classification: draft?.classification,
+      nextMeetingAt: draft?.next_at ?? null,
+      nextMeetingTopic: draft?.next_topic ?? null,
       audio: {
         // The stored track describes the capture, not a marketing name: source + codec.
         device: track ? `${track.source} · ${track.codec}` : null,
@@ -481,8 +492,43 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
     return {
       template_version: MINUTES_TEMPLATE_VERSION,
       sections: MINUTES_TEMPLATE,
+      draft: store.minutesDrafts.get(meeting.id) ?? store.emptyDraft(principal, meeting),
       document: minutesFor(meeting, redact),
     };
+  });
+
+  app.put('/meetings/:id/minutes', { schema: { body: minutesDraftSchema } }, async (request, reply) => {
+    const principal = requirePrincipal(request);
+    const meeting = ctx.mustGetMeeting(principal, (request.params as { id: string }).id);
+    const body = request.body as Record<string, unknown>;
+    const list = (key: string): string[] => (body[key] as string[] | undefined) ?? undefined!;
+    const { draft, conflict } = store.saveMinutesDraft(
+      principal,
+      meeting,
+      {
+        chair: (body.chair as string | undefined) ?? null,
+        secretary: (body.secretary as string | undefined) ?? null,
+        location: (body.location as string | undefined) ?? null,
+        classification: body.classification as never,
+        summary: (body.summary as string | undefined) ?? null,
+        agenda: list('agenda'),
+        decisions: list('decisions'),
+        risks: list('risks'),
+        next_topic: (body.next_topic as string | undefined) ?? null,
+        next_at: (body.next_at as string | undefined) ?? null,
+      },
+      typeof body.expected_revision === 'number' ? body.expected_revision : undefined,
+    );
+    if (conflict) {
+      throw new ApiFailure('REVISION_CONFLICT', 'نسخهٔ ویرایش‌شدهٔ صورت‌جلسه قدیمی است', {
+        details: { current_revision: draft.revision },
+      });
+    }
+    // §9 fixes the event vocabulary, so a minute edit is announced as `meeting.updated`
+    // with a minutes-specific payload instead of inventing a new event type.
+    bus.publish('meeting.updated', { meeting_id: meeting.id, minutes_revision: draft.revision }, meeting.id);
+    reply.code(200);
+    return { draft, document: minutesFor(meeting, false) };
   });
 
   app.post('/meetings/:id/exports', { schema: { body: exportCreateSchema } }, async (request, reply) => {

@@ -183,3 +183,14 @@
 | API minutes | `/v1/meetings/{id}/minutes`, `format=minutes|html|docx|zip` + binary download checksums (24 api tests) | — |
 | Web minutes/audio | 7 tests: PWA manifest/icons, SW bypass rules, index.html metadata, panel export paths, extractive label, audio setup persistence, no untranslated/CJK copy | real device meter test with a loudspeaker; browser print preview |
 | Brand | desktop/android tests assert committed artwork and that the placeholder generator cannot overwrite it | visual check on a Windows taskbar + Android launcher |
+
+## Guards added from the minutes-draft / Jalali-UI / Android-minutes pass
+
+| area | automated | manual / open |
+|---|---|---|
+| Server-side draft | 2 new api tests (`services/api/test/api.test.mjs`, suite = 26): saving a draft **changes the rendered document**; stale `expected_revision` → `409 REVISION_CONFLICT` with `details.current_revision`; invalid classification / oversized list → `422`; draft deleted with the meeting | concurrent editing from two clients (only optimistic locking is proven, not a UX flow) |
+| Jalali in the web UI | 3 new web tests (`apps/web/test/web.test.mjs`, suite = 24): the list prints a تاریخ column through `jalaliLabel`, `dates.ts` contains **no** duplicated calendar algorithm, invalid dates never render `Invalid Date`, durations use `formatPersianDuration` | visual check on a browser without `persian` ICU (fallback = ISO date, must stay readable) |
+| Accessibility | skip link + `#main` focus target, `aria-current` on nav, `role="alert"` on the recording error, **every** `<img>` has `alt`, every icon-only button has a visible label/`aria-label`/`title`; CSS: `:focus-visible`, `prefers-reduced-motion`, logical properties (`inset-inline-start`) | a screen-reader pass (NVDA/Tracker) and a keyboard-only walkthrough remain **unaudited** |
+| PWA status | `src/pwa.ts` is feature-guarded (`typeof navigator/window`), a missing service-worker registration is swallowed, offline + update-ready + install badges are rendered in Persian | real install/updated flow in Chrome/Edge; `sw.js` update cycle on a device |
+| Android minutes tab | 3 new contract tests (`apps/android/test/android-contract.test.mjs`, suite = 22): `MinutesClient` renders server `sections`/`title_fa` + `document_no_fa`, keeps the `ثبت نشده` sentinel, surfaces `qa` gap flags and `summary_source`, decodes `content_base64` exports, never computes Jalali/duration; **no `stringResource()`/`Text()` inside a coroutine** (brace-matched); `MeetingDao.latestId()` exists | kotlinc on the CI Android runner is the only compile proof; no handset run, no screenshot |
+| Empty states | the library renders a designed empty state and a "no result" state instead of an empty table | copy review by a native speaker |

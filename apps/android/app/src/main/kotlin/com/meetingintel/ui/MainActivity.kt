@@ -10,6 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +37,7 @@ import com.meetingintel.R
 import com.meetingintel.audio.CaptureQueue
 import com.meetingintel.audio.RecordingService
 import com.meetingintel.data.MeetingIntelDatabase
+import com.meetingintel.net.MinutesClient
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,13 +102,27 @@ private fun App() {
     var status by remember { mutableStateOf("idle") }
     var pending by remember { mutableStateOf(0) }
     var coverage by remember { mutableStateOf<Double?>(null) }
+    var tab by remember { mutableStateOf(TAB_CAPTURE) }
 
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (tab == TAB_CAPTURE) {
+                        Button(onClick = { tab = TAB_CAPTURE }) { Text(stringResource(R.string.tab_capture)) }
+                        OutlinedButton(onClick = { tab = TAB_MINUTES }) { Text(stringResource(R.string.tab_minutes)) }
+                    } else {
+                        OutlinedButton(onClick = { tab = TAB_CAPTURE }) { Text(stringResource(R.string.tab_capture)) }
+                        Button(onClick = { tab = TAB_MINUTES }) { Text(stringResource(R.string.tab_minutes)) }
+                    }
+                }
+                if (tab == TAB_MINUTES) {
+                    MinutesPanel(companionUrl, token)
+                    return@Column
+                }
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     stringResource(R.string.consent_notice),
@@ -171,6 +188,72 @@ private fun App() {
 }
 
 private fun Double.round1(): String = "%.1f%%".format(this)
+
+private const val TAB_CAPTURE = "capture"
+private const val TAB_MINUTES = "minutes"
+
+/**
+ * The minutes tab. It renders exactly what `GET /v1/meetings/{id}/minutes` returned — the
+ * server's Persian section titles, in the server's order — so a template change reaches the
+ * phone without touching this file. Offline is reported as offline; nothing is invented here.
+ */
+@androidx.compose.runtime.Composable
+private fun MinutesPanel(companionUrl: String, token: String) {
+    val context = LocalContext.current
+    var meetingId by remember { mutableStateOf<String?>(null) }
+    var headline by remember { mutableStateOf("") }
+    var sections by remember { mutableStateOf<List<MinutesClient.Section>>(emptyList()) }
+    var message by remember { mutableStateOf(stringResource(R.string.minutes_loading)) }
+    var gap by remember { mutableStateOf(false) }
+
+    val loadingText = stringResource(R.string.minutes_loading)
+    val noMeetingText = stringResource(R.string.minutes_no_meeting)
+    val unavailableText = stringResource(R.string.minutes_unavailable)
+    val gapText = stringResource(R.string.gap_warning)
+
+    Button(onClick = {
+        message = loadingText
+        CoroutineScope(Dispatchers.IO).launch {
+            val id = meetingId ?: runCatching {
+                MeetingIntelDatabase.get(context).meetings().latestId()
+            }.getOrNull()
+            if (id == null) {
+                withContext(Dispatchers.Main) { message = noMeetingText }
+                return@launch
+            }
+            val result = runCatching { MinutesClient(companionUrl, token).fetch(id) }
+            withContext(Dispatchers.Main) {
+                val minutes = result.getOrNull()
+                if (minutes == null) {
+                    message = "$unavailableText: ${result.exceptionOrNull()?.message}"
+                    sections = emptyList()
+                    headline = ""
+                    gap = false
+                } else {
+                    meetingId = id
+                    headline = minutes.subject
+                    sections = minutes.sections
+                    gap = minutes.flagged
+                    message = "${minutes.documentNoFa} · ${minutes.jalaliLong} · ${minutes.duration}"
+                }
+            }
+        }
+    }) { Text(stringResource(R.string.btn_minutes_refresh)) }
+
+    if (headline.isNotBlank()) {
+        Text(headline, style = MaterialTheme.typography.titleMedium)
+    }
+    Text(message, style = MaterialTheme.typography.bodySmall)
+    if (gap) {
+        Text(gapText, style = MaterialTheme.typography.bodySmall)
+    }
+    sections.forEach { section ->
+        Text(section.title, style = MaterialTheme.typography.titleSmall)
+        section.lines.forEach { line ->
+            Text(line, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Start)
+        }
+    }
+}
 
 /** Newest track id from the local store; the durable queue is keyed by track. */
 private suspend fun trackIdOfLatest(context: Context): String = withContext(Dispatchers.IO) {

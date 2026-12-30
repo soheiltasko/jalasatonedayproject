@@ -99,3 +99,30 @@
 5. **The two Persian voice clips are synthetic TTS** (`apps/web/public/audio/*.mp3`), used
    as onboarding material. They are not speech-recognition evidence and are excluded from
    every WER/CER statement.
+
+## 21. Minutes-draft / Jalali-UI / Android-minutes pass — still unverified (added 2026-12-30)
+
+1. **The Android minutes screen was never compiled in this sandbox.** `MinutesClient.kt` and the
+   minutes tab in `MainActivity.kt` are new Kotlin; there is no JDK/Android SDK here, so the only
+   compile proof is the CI Android runner (`:app:testDebugUnitTest` + `:app:assembleDebug`). The
+   Node contract test guards the shape (server-driven titles, no local Jalali, no composable call
+   inside a coroutine) and `npm run check:native` guards brace/paren balance, but a kotlinc type
+   error can only be caught on the runner. No handset run, no screenshot, no instrumentation test.
+2. **Concurrent draft editing is proven only as optimistic locking.** The 409 path and
+   `details.current_revision` are unit-tested; the human workflow ("someone else changed the
+   minutes, now what") is not designed or tested in any UI.
+3. **Accessibility is source-level, not an audited pass.** The web tests assert a skip link,
+   `aria-current`, `role="alert"` and labelled icon buttons, and the stylesheet ships
+   `:focus-visible` + `prefers-reduced-motion`. There has been **no** NVDA/screen-reader walkthrough,
+   no keyboard-only task completion test, and no measured contrast report, so no WCAG level is
+   claimed.
+4. **Jalali rendering depends on ICU.** `dates.ts` delegates to `@meeting-intel/export`; the
+   fallback (ISO date) is unit-exercised only through the code path, not on a browser that lacks
+   the `persian` calendar. Safari/iOS behaviour is unmeasured.
+5. **PWA install/update flow is unexercised.** `src/pwa.ts` is feature-guarded and the badges are
+   asserted in source, but no browser has actually installed this app or served an updated
+   service worker in this environment.
+6. **The minutes draft still never fabricates.** Nothing changed about the rule in §20: an absent
+   field prints «ثبت نشده», and a `null` draft field keeps the derived value. A human-typed draft
+   that contradicts the transcript is *not* detected — the audit trail records who saved it, not
+   whether it is true.

@@ -1123,3 +1123,102 @@ test('the docx export is a readable OOXML package with right-to-left markup', as
   assert.ok(xml.includes('<w:tblGrid>'), 'tables need a grid');
   assert.match(xml, /جلسهٔ تست/);
 });
+
+test('the minutes draft round-trips and refuses stale writes', async () => {
+  const built = await makeApp();
+  const seeded = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: { title: 'بازبینی قرارداد' },
+  });
+  const meeting = seeded.json().meeting;
+  const url = `/v1/meetings/${meeting.id}/minutes`;
+
+  const before = await built.app.inject({ method: 'GET', url, headers: AUTH });
+  assert.equal(before.json().draft.revision, 0, 'an untouched meeting has an empty draft');
+  assert.equal(before.json().draft.chair, null);
+
+  const saved = await built.app.inject({
+    method: 'PUT',
+    url,
+    headers: AUTH,
+    payload: {
+      chair: 'سارا احمدی',
+      secretary: 'نرگس کریمی',
+      location: 'اتاق ۳',
+      classification: 'محرمانه',
+      summary: 'قرارداد بازبینی و دو اصلاحیه ثبت شد.',
+      agenda: ['بررسی ماده ۴', 'زمان‌بندی'],
+      decisions: [' پذیرش اصلاحیهٔ دوم '],
+      risks: ['کمبود نیرو در تیم تست'],
+      next_topic: 'امضای نهایی',
+      next_at: '2026-04-04T06:00:00.000Z',
+      expected_revision: 0,
+    },
+  });
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.equal(saved.json().draft.revision, 1);
+  // the draft must actually change the rendered document, not just be stored
+  assert.equal(saved.json().document.chair, 'سارا احمدی');
+  assert.equal(saved.json().document.classification, 'محرمانه');
+  assert.match(saved.json().document.summary, /دو اصلاحیه/, 'the human summary is what renders');
+  assert.equal(saved.json().document.summary_source, 'model', 'a stored summary is not extractive');
+  assert.equal(saved.json().document.risks[0], 'کمبود نیرو در تیم تست');
+  assert.equal(saved.json().document.agenda.length, 2);
+  assert.match(saved.json().document.next.when, /۱۴۰۵/);
+  assert.equal(saved.json().document.decisions[0].text, 'پذیرش اصلاحیهٔ دوم', 'whitespace is trimmed');
+  assert.match(saved.json().document.dates.jalali, /^[\u06f0-\u06f9]{4}\/[\u06f0-\u06f9]{2}\/[\u06f0-\u06f9]{2}$/);
+  assert.match(saved.json().document.dates.jalali_iso, /^\d{4}-\d{2}-\d{2}$/, 'ASCII form for identifiers');
+
+  const stale = await built.app.inject({
+    method: 'PUT',
+    url,
+    headers: AUTH,
+    payload: { chair: 'نسخهٔ قدیمی', expected_revision: 0 },
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().error.code, 'REVISION_CONFLICT');
+  assert.equal(stale.json().error.details.current_revision, 1);
+
+  const invalid = await built.app.inject({ method: 'PUT', url, headers: AUTH, payload: { classification: 'secret' } });
+  assert.equal(invalid.statusCode, 400);
+
+  const tooMany = await built.app.inject({
+    method: 'PUT',
+    url,
+    headers: AUTH,
+    payload: { decisions: Array.from({ length: 60 }, (_, i) => `تصمیم ${i}`) },
+  });
+  assert.equal(tooMany.statusCode, 400, 'decision list is bounded');
+
+  const after = await built.app.inject({ method: 'GET', url, headers: AUTH });
+  assert.equal(after.json().draft.chair, 'سارا احمدی', 'rejected writes must not corrupt the stored draft');
+  assert.equal(after.json().draft.decisions.length, 1);
+});
+
+test('minutes respect workspace isolation', async () => {
+  const built = await makeApp();
+  const seeded = await built.app.inject({ method: 'POST', url: '/v1/meetings', headers: AUTH, payload: { title: 'جلسهٔ خصوصی' } });
+  const meeting = seeded.json().meeting;
+  await built.app.inject({
+    method: 'PUT',
+    url: `/v1/meetings/${meeting.id}/minutes`,
+    headers: AUTH,
+    payload: { chair: 'کاربر الف', summary: 'افشای اطلاعات قرارداد' },
+  });
+  const stranger = built.store.createWorkspace('تیم دیگر');
+  const other = await built.app.inject({
+    method: 'GET',
+    url: `/v1/meetings/${meeting.id}/minutes`,
+    headers: { authorization: `Bearer ${stranger.principal.token}` },
+  });
+  const otherWrite = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/meetings/${meeting.id}/minutes`,
+    headers: { authorization: `Bearer ${stranger.principal.token}` },
+    payload: { chair: 'سعی دسترسی' },
+  });
+  assert.equal(other.statusCode, 404, 'another workspace must not read the minutes');
+  assert.equal(otherWrite.statusCode, 404, 'another workspace must not write the minutes');
+});

@@ -233,3 +233,79 @@ test('no stray Latin or CJK copy in the new Persian panels', () => {
     }
   }
 });
+
+const datesSrc = read('src/dates.ts');
+const pwaSrc = read('src/pwa.ts');
+
+test('icon-only controls are labelled and keyboard reachable', () => {
+  assert.match(app_tsx, /className="skip-link" href="#main"/, 'keyboard users need a jump target');
+  assert.match(app_tsx, /id="main" tabIndex=\{-1\}/, 'the skip link must be focusable');
+  assert.match(app_tsx, /aria-current=/, 'the active nav item must be announced');
+  assert.match(app_tsx, /role="alert"/, 'recording errors must be announced');
+  assert.match(app_tsx, /aria-label="ناوبری اصلی"/);
+  for (const match of app_tsx.matchAll(/<img\b[^>]*>/g)) {
+    assert.match(match[0], /alt=/, `img without alt text: ${match[0].slice(0, 70)}`);
+  }
+  for (const match of minutes.matchAll(/<img\b[^>]*>/g)) {
+    assert.match(match[0], /alt=/, `minutes img without alt: ${match[0].slice(0, 70)}`);
+  }
+  const unlabelled = [];
+  for (const match of app_tsx.matchAll(/<button\b[\s\S]{0,600}?<\/button>/g)) {
+    const block = match[0];
+    if (/aria-label|title=/.test(block)) continue;
+    const visible = block
+      .replace(/^<button\b[^>]*>/, '')
+      .replace(/<\/button>[\s\S]*$/, '')
+      .replace(/<[^>]*>/g, ' ') // drop JSX children (icons, ternaries)
+      .replace(/\s+/g, ' ')
+      .trim();
+    // count any Persian or Latin word fragment as a visible label
+    if (/[\u0600-\u06FF]|(مکث|ادامه|بازگشت)/.test(visible)) continue;
+    const withoutExpressions = visible.replace(/\{[^{}]*\}/g, ' ').trim();
+    if (/[a-zA-Z\u0600-\u06FF]/.test(withoutExpressions)) continue;
+    unlabelled.push(block.slice(0, 120));
+  }
+  assert.deepEqual(unlabelled, [], `icon-only buttons without a label: ${unlabelled.join(' || ')}`);
+});
+
+test('pwa status is feature-guarded and surfaced in the header', () => {
+  assert.match(pwaSrc, /typeof navigator === 'undefined'/, 'must not crash outside a browser');
+  assert.match(pwaSrc, /typeof window !== 'undefined'/);
+  assert.match(pwaSrc, /addEventListener\('online'/);
+  assert.match(pwaSrc, /beforeinstallprompt/);
+  assert.match(pwaSrc, /getRegistration\(\)/);
+  assert.match(pwaSrc, /\.catch\(\(\) => undefined\)/, 'a missing registration is not an error');
+  assert.match(app_tsx, /usePwaStatus\(\)/);
+  assert.ok(app_tsx.includes('آفلاین — داده‌ها روی این دستگاه می‌ماند'));
+  assert.ok(app_tsx.includes('به‌روزرسانی آماده است'));
+  assert.ok(app_tsx.includes('نصب برنامه'));
+});
+
+test('lists show Jalali dates through the shared calendar, never a copy of it', () => {
+  assert.match(datesSrc, /from '@meeting-intel\/export'/, 'calendar logic must stay in the package');
+  assert.match(datesSrc, /formatJalaliDate/);
+  assert.match(datesSrc, /formatPersianDuration/);
+  assert.doesNotMatch(datesSrc, /jalCal|const breaks/, 'no duplicated Persian-calendar algorithm in the UI');
+  assert.match(app_tsx, /<th>تاریخ<\/th>/);
+  assert.match(app_tsx, /jalaliLabel\(r\.meeting\.started_at, r\.meeting\.timezone\)/);
+  assert.match(app_tsx, /persianDuration\(r\.meeting\.duration_ms/);
+  assert.match(datesSrc, /Number\.isNaN\(date\.getTime\(\)\)/, 'invalid dates must not print Invalid Date');
+});
+
+test('empty states are designed, not a blank table', () => {
+  assert.ok(app_tsx.includes('هنوز جلسه‌ای ثبت نشده است'));
+  assert.ok(app_tsx.includes('نتیجه‌ای پیدا نشد'));
+  assert.match(app_tsx, /records\.length === 0/);
+  assert.match(app_tsx, /filteredRecords\.length === 0/);
+  assert.match(css, /\.empty-state/);
+});
+
+test('the stylesheet ships focus rings, reduced motion and RTL-safe insets', () => {
+  assert.match(css, /:focus-visible/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /\.skip-link:focus-visible/);
+  assert.match(css, /inset-inline-start/, 'logical properties keep RTL correct');
+  assert.match(css, /\.minutes-panel/);
+  assert.match(css, /\.audio-meter/);
+  assert.doesNotMatch(css, /@import\s+url\(['"]?https?:/);
+});

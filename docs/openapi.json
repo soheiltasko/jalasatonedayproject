@@ -1559,6 +1559,9 @@
                         "$ref": "#/components/schemas/MinutesSection"
                       }
                     },
+                    "draft": {
+                      "$ref": "#/components/schemas/MinutesDraft"
+                    },
                     "document": {
                       "$ref": "#/components/schemas/MinutesDocument"
                     }
@@ -1578,6 +1581,83 @@
             }
           },
           "404": {
+            "description": "خطای استاندارد API",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "outputs"
+        ],
+        "summary": "ذخیرهٔ بخش‌های انسانی صورت‌جلسه",
+        "description": "فقط فیلدهای انسانی (رئیس/دبیر جلسه، محل، محرمانگی، خلاصه، دستور جلسه، تصمیم‌ها، ریسک‌ها، جلسهٔ بعد) ذخیره می‌شوند. سایر بندهای سند همیشه از داده‌های ضبط و رونویسی مشتق می‌شوند.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MinutesDraftInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "پیش‌نویس ذخیره‌شده و سند تازه",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "draft": {
+                      "$ref": "#/components/schemas/MinutesDraft"
+                    },
+                    "document": {
+                      "$ref": "#/components/schemas/MinutesDocument"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "خطای استاندارد API",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "خطای استاندارد API",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "خطای استاندارد API",
             "content": {
               "application/json": {
@@ -2810,6 +2890,118 @@
             }
           }
         }
+      },
+      "MinutesDraftInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "chair": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120
+          },
+          "secretary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "عمومی",
+              "داخلی",
+              "محرمانه"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
+          },
+          "agenda": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "decisions": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "risks": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "next_topic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300
+          },
+          "next_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "برای جلوگیری از بازنویسی نسخهٔ قدیمی"
+          }
+        }
+      },
+      "MinutesDraft": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MinutesDraftInput"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "meeting_id": {
+                "type": "string"
+              },
+              "workspace_id": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "updated_by": {
+                "type": "string"
+              }
+            }
+          }
+        ]
       },
       "MinutesDocument": {
         "type": "object",

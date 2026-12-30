@@ -292,3 +292,27 @@ export const transcriptCreateSchema = {
     },
   },
 } as const;
+
+const minutesListField = (max: number) => ({
+  type: 'array',
+  maxItems: max,
+  items: { type: 'string', minLength: 1, maxLength: 500 },
+});
+
+export const minutesDraftSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    chair: { type: ['string', 'null'], maxLength: 120 },
+    secretary: { type: ['string', 'null'], maxLength: 120 },
+    location: { type: ['string', 'null'], maxLength: 200 },
+    classification: { type: 'string', enum: ['\u0639\u0645\u0648\u0645\u06cc', '\u062f\u0627\u062e\u0644\u06cc', '\u0645\u062d\u0631\u0645\u0627\u0646\u0647'] },
+    summary: { type: ['string', 'null'], maxLength: 4000 },
+    agenda: minutesListField(30),
+    decisions: minutesListField(50),
+    risks: minutesListField(30),
+    next_topic: { type: ['string', 'null'], maxLength: 300 },
+    next_at: { type: ['string', 'null'], maxLength: 40 },
+    expected_revision: { type: 'integer', minimum: 0 },
+  },
+} as const;

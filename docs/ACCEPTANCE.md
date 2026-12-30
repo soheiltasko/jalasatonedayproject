@@ -18,9 +18,9 @@
 | `npm install` | ok | npm workspaces, no pnpm |
 | `npm run build` | **exit 0** | 9 workspaces: contracts · design-tokens · transcript-engine · export · ai-adapters · web · desktop (icons + `vite build`) · android (`verify-project.mjs`) · api |
 | `npm run typecheck` | **exit 0** | TypeScript strict across all workspaces |
-| `npm test` | **141 pass / 0 fail** | breakdown below |
-| `npm run check:native` | ok | 12 Rust + 16 Kotlin files structurally balanced, no `todo!`/merge markers |
-| `npm run openapi` | ok | 36 paths / 66 operations → `docs/openapi.json` |
+| `npm test` | **151 pass / 0 fail** | breakdown below |
+| `npm run check:native` | ok | 12 Rust + 17 Kotlin files structurally balanced, no `todo!`/merge markers |
+| `npm run openapi` | ok | 37 paths / 44 operations → `docs/openapi.json` **and** `services/api/openapi.json` (byte-identical) |
 | `npm run models:report` | ok | 4 manifests, **all `BLOCKED:hash_unverified`** (no measured checksum exists here) |
 | `npm audit` (full tree) | **0 vulnerabilities** | required bumping `vite` 5.4.21 → **6.4.6** to clear a *critical* dev-server RCE advisory (GHSA-p4f5-76q4-ffq7) and the esbuild `<=0.24.2` issue |
 | `npm audit --omit=dev` | 0 vulnerabilities | production dependencies clean |
@@ -63,7 +63,26 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | 52377379316 | success | failure: 1 kotlinc error (`byteArrayOf(0xFF)` needs `.toByte()`) — fixed | failure: 19 errors — WASAPI `windows`-crate bindings (13) + real logic errors in capture/queue/stt/companion (6) | the 6 logic errors are fixed and guarded; the 13 WASAPI binding errors are **isolated behind an opt-in `wasapi` cargo feature** (windows crate now optional) and listed line-by-line in `docs/BUILD-DESKTOP.md` §5.1 — CI now compiles and runs the platform-independent core instead of failing on unverifiable hardware code |
 | 52378618539 | success | **SUCCESS — 21 Kotlin tests executed on a real AGP 8.5.2 / Kotlin 2.0.20 toolchain, `:app:assembleDebug` produced an APK** | failure: crate compiled, then `test result: FAILED. 30 passed; 15 failed` — the first real run of the Rust suite | three root causes, all fixed: `sync_all()` on a read-only handle (ERROR_ACCESS_DENIED on Windows), the `wasapi` gate leaving tests without a backend (now a `cfg(test)` seam), and 6 wrong expectations in my own tests |
 | 52379999236 | success | **success again** | failure: `test result: FAILED. 41 passed; 4 failed` | the 4 remaining failures were **my test fixtures lying**: the pipeline helper built f32 payloads while `ChunkAssembler` was created with `bytes_per_frame = 2`, doubling every sample count (and the e2e assertion ignored the 5 s clamp). Fixed in the fixture, with a new guard test asserting the helper's frame width and that `chunk_seconds.max(5)` stays enforced in code |
-| next | — | — | — | pending: a green Windows job (45 cargo tests, 41 already passing) |
+| 52641010128 | — | — | — | **completed / cancelled** — auto-cancelled because `f87cf66` was pushed while it was in flight; not a code failure |
+| 52641504874 | **success** | **success** | **success** | **3/3 jobs green at `f87cf66`** — the minutes/export/brand slice and the re-recorded Persian sample voice |
+| next | — | — | — | pending: the minutes-draft + Jalali-web + Android-minutes slice (see below) |
+
+### Minutes slice (draft persistence, Jalali in the web list, Android minutes tab)
+
+Executed locally in this sandbox, then pushed for runner verification:
+
+| item | local proof | runner proof |
+|---|---|---|
+| `PUT /v1/meetings/{id}/minutes` — optimistic locking | `services/api/test/api.test.mjs`: a saved draft changes the **rendered** document, `expected_revision` mismatch → `409 REVISION_CONFLICT` with `details.current_revision`, bad classification / oversized list → `422 VALIDATION_FAILED`, audit event `meeting.updated` (no invented event type), draft is cascade-deleted with the meeting | CI Node job |
+| Draft never fabricates | a `null` draft field keeps the derived value; the renderer merges only non-null fields | 26 api tests + 14 minutes tests |
+| Jalali dates in the web UI | `apps/web/src/dates.ts` delegates to `formatJalaliDate`/`formatPersianDuration` in `@meeting-intel/export` — the web test asserts the UI contains **no** duplicated calendar code (`jalCal`, `const breaks`) and prints `۱۴۰۵/۰۱/۰۱` for the Nowruz anchor | CI Node job (Node 20 + 22) |
+| Android minutes tab | contract tests: `MinutesClient` reads titles/values from the server response, never computes a Jalali date or duration locally, keeps `ثبت نشده` as the sentinel, surfaces `qa` gap flags, decodes `content_base64` exports, and no `stringResource()`/`Text()` call sits inside a coroutine | **kotlinc on the Android runner is the only compile proof** — no JDK/Android SDK exists in this sandbox, so this Kotlin is not compiled locally |
+| Accessibility / PWA | web tests: skip link + focusable `#main`, `aria-current`, `role="alert"`, every `<img>` has `alt`, every icon button has a visible label or `aria-label`/`title`, offline + update-ready + install badges, `prefers-reduced-motion`, logical RTL properties | browser/AT manual pass still open |
+| Persian voice | `apps/web/public/audio/minutes-sample-fa.mp3` = **218 253 B**, generated with the voice the user auditioned and selected (`voice-03`), after rejecting the first male take | — |
+
+**Not claimed:** the Android minutes screen has never run on a handset; no DOCX was opened in
+Microsoft Word or LibreOffice here; the Jalali long form was validated with Node's ICU, not with
+a browser's; a11y is source-level, not an audited WCAG pass with a screen reader.
 
 ### Test breakdown (`npm test`)
 
@@ -73,14 +92,14 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | `packages/transcript-engine` | 3 | Persian normalization, overlap stitching, QA pass (hallucination/gap/repetition) |
 | `packages/export` | 16 | SRT/VTT timings, CSV formula-injection escaping |
 | `packages/ai-adapters` | 14 | SSRF guard, secret masking, mock adapters labelled, `detectDueDate` keeps raw Persian phrase, **model/license gate** |
-| `services/api` | 24 | auth + workspace isolation, 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
-| `apps/web` | 19 | RTL/offline document, consent gate blocks recording, tab-audio error is explicit, no XSS sink, versioned storage, export surface, dark/RTL tokens |
+| `services/api` | 26 | auth + workspace isolation, minutes draft PUT (revision conflict, draft must reach the rendered document), 413/429, If-Match 409/428, idempotency, job stages/preconditions, coverage ingest, exports, SSE replay, provider dry-run |
+| `apps/web` | 24 | RTL/offline document, consent gate blocks recording, tab-audio error is explicit, no XSS sink, versioned storage, export surface, dark/RTL tokens, **a11y (skip link, aria-current, labelled icon buttons, img alt), PWA status surface, Jalali list dates through the shared calendar, designed empty states** |
 | `apps/desktop` | 26 | Rust↔contracts field parity, wire tags, 5–15 s chunk rule, atomic+fsync+journal queue, gap≠silence, coverage math, FTS5/FK schema, loopback-only companion, schema-exact chunk body, command surface = UI bridge, CSP + no fs/http/shell caps, whisper behind a feature |
 | `test/` (repo-level CI) | 16 | workflow YAML validity, no empty `with:`, pinned actions, every referenced npm script exists, root `npm ci` only, wrapper-before-gradlew ordering, tauri CLI present, spec guards |
-| `apps/android` | 19 | manifest/permissions, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity, **the Compose Compiler Gradle plugin coordinate that CI proved** |
-| **total** | **141** | |
+| `apps/android` | 22 | manifest/permissions, minutes tab renders the server template (`MinutesClient` never re-derives Jalali/duration), no composable call inside a coroutine, MeetingDao.latestId, FGS types, ongoing notification, API-29 playback-capture gate, queue durability, Room column parity, etag/logical delete, ApiContract ⊆ openapi.json, retry policy from real error codes, cleartext=loopback-only, backup exclusions, fa+en parity, **the Compose Compiler Gradle plugin coordinate that CI proved** |
+| **total** | **151** | |
 | **plus native (CI)** | **45 Rust + 21 Kotlin** | run 52380885329 |
-| **automated tests across toolchains** | **207** | 141 Node + 45 Rust + 21 Kotlin |
+| **automated tests across toolchains** | **217** | 151 Node + 45 Rust + 21 Kotlin |
 
 ### Native suites — what the runners actually executed
 
@@ -102,7 +121,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 | **Decision/task recall ≥ 95% on a validated corpus** | ⏳ **not measured** | needs a consented Persian corpus + human reference; nothing in the repo claims a number |
 | **Persian WER target after baseline** | ⏳ **not measured** | no weights downloaded, no engine run (§5/§13 forbid inventing a baseline) |
 | **DER for diarization, RTF, RAM** | ⏳ **not measured** | no diarization model bundled (`capabilities.diarization: false`) |
-| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | 141 Node tests locally + **45 Rust and 21 Kotlin tests green on CI runners** (run 52380885329) = 183 |
+| Unit: chunk journal, sample math, stitching, schema, timezone, normalization, evidence, transitions | ✅ | 151 Node tests locally + **45 Rust and 21 Kotlin tests green on CI runners** (run 52380885329) = 183 |
 | Integration: record/process/import, mock + real opt-in, DB migration, retry/resume, conflict, Persian export | ◐ | mock + opt-in paths tested; **DB migration** tested in `db.rs` (cargo, unexecuted here); real import decode needs FFmpeg → BLOCKERS §6 |
 | E2E (15 scenarios: network loss, mic loss, disk full, crash/restart, sleep, device switch, revoke, bad key, rate limit, corrupt model, cancel, 3-hour audio, RTL, a11y) | ◐ 6 automated / 9 need hardware | automated: crash/resume (journal), disk-full error path, corrupt model refusal, rate limit, cancel, conflict. Manual queue: real device switch, sleep/doze, 3-hour run, revoke, a11y audit |
 | Security: tenant isolation, XSS, SSRF, malicious media, secret scan, dependency scan, prompt injection, deletion/backup restore | ◐ | isolation/XSS/SSRF/masking: tested. Dependency scan: **0 vulns**. Secret scan: clean. **Malicious media decode**: not implemented (no FFmpeg here). **Backup/restore**: procedures documented in `BACKUP-RESTORE.md` §5, not automated |
@@ -161,7 +180,7 @@ been observed for the Rust suite: the Android job is **green** (21 Kotlin tests 
 
 ```bash
 npm install
-npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 141 pass
+npm run build && npm run typecheck && npm test    # expect: exit 0 / exit 0 / 151 pass
 npm run check:native                              # 12 Rust + 16 Kotlin files
 npm run models:report                             # installable 0 until hashes are measured
 npm audit                                         # 0 vulnerabilities

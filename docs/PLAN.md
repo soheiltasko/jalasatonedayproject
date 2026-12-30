@@ -2,6 +2,16 @@
 
 این چک‌لیست مستقیماً از `AI-Meeting-Master-Plan.md` (نسخه ۱.۰) استخراج شده است.
 
+## وضعیت جاری (برش صورت‌جلسه)
+
+- [x] قالب صورت‌جلسهٔ استاندارد `2026.1` + خروجی Markdown/HTML/DOCX/ZIP در `packages/export`
+- [x] API: `GET/PUT /v1/meetings/{id}/minutes` با قفل ویرایش هم‌زمان (`REVISION_CONFLICT`) و audit
+- [x] وب: تاریخ/مدت شمسی در فهرست جلسات از تقویم مشترک (`src/dates.ts`)، دسترس‌پذیری (skip link،
+  برچسب دکمه‌های آیکونی، `aria-current`)، وضعیت PWA (آفلاین/به‌روزرسانی/نصب) و حالت‌های خالی
+- [x] اندروید: زبانهٔ «صورت‌جلسه» که قالب سرور را رندر می‌کند (بدون تقویم تکراری در کلاینت)
+- [x] `npm test` = **۱۵۱** (api ۲۶ · web ۲۴ · android ۲۲ · desktop ۲۶ · export ۱۶ · adapters ۱۴ · contracts ۴ · engine ۳ · CI ۱۶)
+- [ ] بازبینی انسانی: چاپ HTML روی کاغذ، باز کردن DOCX در Word/LibreOffice، تست صفحه‌خوان، تست روی گوشی واقعی
+
 ## Phase 0 — آماده‌سازی ریپو، مستندات و قراردادها (Milestone 0)
 - [x] مطالعه کامل `AI-Meeting-Master-Plan.md`
 - [x] ایجاد ساختار Monorepo (`package.json`, `tsconfig.base.json`, `.gitignore`)

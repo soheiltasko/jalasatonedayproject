@@ -76,6 +76,10 @@ interface MeetingDao {
     @Query("SELECT * FROM meeting WHERE id = :id")
     suspend fun byId(id: String): MeetingRow?
 
+    /** Newest meeting by start time; the minutes screen opens on it. */
+    @Query("SELECT id FROM meeting ORDER BY started_at DESC LIMIT 1")
+    suspend fun latestId(): String?
+
     /** Logical delete first; the purge job removes files afterwards. */
     @Query("UPDATE meeting SET status = 'draft' WHERE id = :id AND :purge = 0")
     suspend fun softClose(id: String, purge: Int)

@@ -45,6 +45,7 @@ const required = [
   'app/src/main/kotlin/com/meetingintel/net/SsrfGuard.kt',
   'app/src/main/kotlin/com/meetingintel/net/ApiContract.kt',
   'app/src/main/kotlin/com/meetingintel/net/SyncEngine.kt',
+  'app/src/main/kotlin/com/meetingintel/net/MinutesClient.kt',
   'app/src/main/kotlin/com/meetingintel/stt/WhisperNative.kt',
   'app/src/main/kotlin/com/meetingintel/ui/MainActivity.kt',
   'app/src/test/kotlin/com/meetingintel/audio/CaptureQueueTest.kt',

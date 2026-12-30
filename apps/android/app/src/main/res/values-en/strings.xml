@@ -24,4 +24,10 @@
     <string name="disk_warning">Low disk space; capture continues but the queue will fill</string>
     <string name="btn_export">Export Markdown</string>
     <string name="btn_reconnect">Reconnect</string>
+    <string name="tab_capture">Capture</string>
+    <string name="tab_minutes">Minutes</string>
+    <string name="btn_minutes_refresh">Refresh minutes</string>
+    <string name="minutes_loading">Loading the minutes…</string>
+    <string name="minutes_unavailable">Minutes unavailable (local data is still saved)</string>
+    <string name="minutes_no_meeting">No meeting recorded yet</string>
 </resources>

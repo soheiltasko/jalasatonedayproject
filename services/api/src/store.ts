@@ -68,6 +68,28 @@ export interface JobRecord extends Job {
   result: unknown;
 }
 
+/**
+ * Human minute fields kept server-side so the same draft survives across devices
+ * (web, desktop companion, Android). Everything else in the minute is derived.
+ */
+export interface MinutesDraftRecord {
+  meeting_id: UUID;
+  workspace_id: UUID;
+  chair: string | null;
+  secretary: string | null;
+  location: string | null;
+  classification: 'عمومی' | 'داخلی' | 'محرمانه';
+  summary: string | null;
+  agenda: string[];
+  decisions: string[];
+  risks: string[];
+  next_topic: string | null;
+  next_at: string | null;
+  revision: number;
+  updated_at: string;
+  updated_by: string;
+}
+
 export interface ExportRecord {
   id: UUID;
   meeting_id: UUID;
@@ -165,6 +187,7 @@ export class MemoryStore {
   readonly actionItems = new Map<UUID, ActionItemRecord>();
   readonly jobs = new Map<UUID, JobRecord>();
   readonly exports = new Map<UUID, ExportRecord>();
+  readonly minutesDrafts = new Map<UUID, MinutesDraftRecord>();
   readonly consent = new Map<UUID, ConsentRecord[]>();
   readonly tombstones = new Map<UUID, MeetingTombstone>();
   readonly audit: AuditRecord[] = [];
@@ -328,6 +351,9 @@ export class MemoryStore {
     }
     for (const rev of [...this.revisions.values()]) {
       if (rev.meeting_id === meeting.id) this.revisions.delete(rev.id);
+    }
+    for (const draftId of [...this.minutesDrafts.keys()]) {
+      if (this.minutesDrafts.get(draftId)?.meeting_id === meeting.id) this.minutesDrafts.delete(draftId);
     }
     for (const art of [...this.artifacts.values()]) {
       if (art.meeting_id === meeting.id) this.artifacts.delete(art.id);
@@ -719,6 +745,66 @@ export class MemoryStore {
   }
 
   // --- exports ------------------------------------------------------------
+
+  /**
+   * Last-write-wins with a visible revision. The API is a local-first companion, not a
+   * collaborative editor, so a stale write is reported back instead of silently merged.
+   */
+  saveMinutesDraft(
+    principal: Principal,
+    meeting: Meeting,
+    draft: Partial<MinutesDraftRecord>,
+    ifRevision?: number
+  ): { draft: MinutesDraftRecord; conflict: boolean } {
+    const existing = this.minutesDrafts.get(meeting.id);
+    if (ifRevision !== undefined && ifRevision !== (existing?.revision ?? 0)) {
+      return { draft: existing ?? this.emptyDraft(principal, meeting), conflict: true };
+    }
+    const next: MinutesDraftRecord = {
+      meeting_id: meeting.id,
+      workspace_id: principal.workspace_id,
+      chair: draft.chair ?? null,
+      secretary: draft.secretary ?? null,
+      location: draft.location ?? null,
+      classification: draft.classification ?? existing?.classification ?? 'داخلی',
+      summary: draft.summary ?? null,
+      agenda: draft.agenda ?? [],
+      decisions: draft.decisions ?? [],
+      risks: draft.risks ?? [],
+      next_topic: draft.next_topic ?? null,
+      next_at: draft.next_at ?? null,
+      revision: (existing?.revision ?? 0) + 1,
+      updated_at: nowIso(),
+      updated_by: principal.actor,
+    };
+    this.minutesDrafts.set(meeting.id, next);
+    this.auditEvent(principal, meeting.id, 'minutes.updated', {
+      revision: next.revision,
+      decisions: next.decisions.length,
+      actions_untouched: true,
+    });
+    return { draft: next, conflict: false };
+  }
+
+  emptyDraft(principal: Principal, meeting: Meeting): MinutesDraftRecord {
+    return {
+      meeting_id: meeting.id,
+      workspace_id: principal.workspace_id,
+      chair: null,
+      secretary: null,
+      location: null,
+      classification: 'داخلی',
+      summary: null,
+      agenda: [],
+      decisions: [],
+      risks: [],
+      next_topic: null,
+      next_at: null,
+      revision: 0,
+      updated_at: meeting.started_at,
+      updated_by: 'system',
+    };
+  }
 
   addExport(
     principal: Principal,

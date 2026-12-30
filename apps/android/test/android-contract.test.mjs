@@ -279,3 +279,67 @@ test('the launcher icon set is real brand artwork, not a vector placeholder', ()
   assert.match(manifest, /android:roundIcon="@mipmap\/ic_launcher_round"/);
   assert.match(manifest, /android:icon="@mipmap\/ic_launcher"/);
 });
+
+test('the minutes client renders the server template instead of re-implementing it', () => {
+  const client = kt('net', 'MinutesClient.kt');
+  // It must go through the shared contract constants, not hand-written URLs.
+  assert.match(client, /ApiContract\.MEETING_MINUTES\.replace\("\{id\}", meetingId\)/);
+  assert.match(client, /ApiContract\.MEETING_EXPORTS\.replace\("\{id\}", meetingId\)/);
+  assert.match(client, /optString\("template_version"\)/);
+  assert.match(client, /optString\("title_fa"\)/, 'section titles come from the server spec');
+  assert.match(client, /optString\("document_no_fa"\)/, 'the Persian document number is server-derived');
+  // No duplicated calendar math on the phone: the Jalali value is read, never computed.
+  assert.doesNotMatch(client, /fun jalali|PersianCalendar|toJalali/, 'the phone must not re-derive the Jalali date');
+  assert.doesNotMatch(client, /Duration\.ofMillis\(.*\)\.toHours/, 'durations come from the server wording');
+  // Every unverifiable field prints the same sentinel the template uses.
+  assert.match(client, /const val MISSING = "ثبت نشده"/);
+  // The capture ledger is surfaced, not hidden behind a green dot.
+  assert.match(client, /"qa"/);
+  assert.match(client, /شکاف/);
+  assert.match(client, /summary_source/, 'an extractive summary must stay labelled as one');
+  // Offline is an explicit state; binary exports stay base64 as the API sends them.
+  assert.match(client, /HTTP_UNAVAILABLE|HTTP_BAD_GATEWAY/);
+  assert.match(client, /content_base64/);
+  assert.match(client, /android\.util\.Base64\.decode/);
+  // No clearingertext traffic: the class documents that it uses the same OkHttp client rules.
+  assert.doesNotMatch(client, /clearTextTrafficPermitted|http:\/\/[^"]*"\s*\+\s*"\/v1/);
+});
+
+test('the android minutes tab is Persian-first and shares the recorder strings', () => {
+  const ui = read('app/src/main/kotlin/com/meetingintel/ui/MainActivity.kt');
+  assert.match(ui, /MinutesClient\(companionUrl, token\)\.fetch\(/);
+  assert.match(ui, /TAB_MINUTES/);
+  assert.match(ui, /minutes\.sections/, 'sections are drawn from the response');
+  assert.match(ui, /minutes\.flagged/, 'a capture gap has to be visible on the phone');
+  assert.match(ui, /meetings\(\)\.latestId\(\)/);
+  // Composable APIs must not be called from a coroutine body: brace-match every launch { ... }
+  // block and assert stringResource() is never invoked inside one (a common Compose compile error).
+  const blocks = [];
+  for (const match of ui.matchAll(/\blaunch \{/g)) {
+    let depth = 1;
+    let i = match.index + match[0].length;
+    while (i < ui.length && depth > 0) {
+      if (ui[i] === '{') depth += 1;
+      if (ui[i] === '}') depth -= 1;
+      i += 1;
+    }
+    blocks.push(ui.slice(match.index, i));
+  }
+  assert.ok(blocks.length >= 2, 'expected the sync and minutes coroutine blocks');
+  for (const block of blocks) {
+    assert.ok(block.length > 20);
+    assert.doesNotMatch(block, /stringResource\(/, 'stringResource() called inside a coroutine');
+    assert.doesNotMatch(block, /\bText\(/, 'no composable calls inside a coroutine body');
+  }
+  const fa = read('app/src/main/res/values/strings.xml');
+  for (const key of ['tab_minutes', 'btn_minutes_refresh', 'minutes_loading', 'minutes_unavailable', 'minutes_no_meeting']) {
+    assert.ok(fa.includes(`name="${key}"`), `missing FA string ${key}`);
+  }
+  assert.match(fa, /<string name="tab_minutes">صورت‌جلسه<\/string>/);
+});
+
+test('MeetingDao exposes the newest meeting for the minutes screen', () => {
+  const db = read('app/src/main/kotlin/com/meetingintel/data/MeetingIntelDatabase.kt');
+  assert.match(db, /SELECT id FROM meeting ORDER BY started_at DESC LIMIT 1/);
+  assert.match(db, /suspend fun latestId\(\): String\?/);
+});

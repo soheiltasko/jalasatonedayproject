@@ -25,4 +25,10 @@
     <string name="disk_warning">فضای دیسک کم است؛ ضبط ادامه دارد اما صف پر می‌شود</string>
     <string name="btn_export">خروجی Markdown</string>
     <string name="btn_reconnect">اتصال مجدد</string>
+    <string name="tab_capture">ضبط</string>
+    <string name="tab_minutes">صورت‌جلسه</string>
+    <string name="btn_minutes_refresh">نوسازی صورت‌جلسه</string>
+    <string name="minutes_loading">در حال دریافت صورت‌جلسه…</string>
+    <string name="minutes_unavailable">صورت‌جلسه در دسترس نیست (داده‌های محلی همچنان ذخیره‌اند)</string>
+    <string name="minutes_no_meeting">هنوز جلسه‌ای برای صورت‌جلسه ثبت نشده است</string>
 </resources>

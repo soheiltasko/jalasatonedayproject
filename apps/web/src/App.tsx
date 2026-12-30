@@ -35,6 +35,8 @@ import {
 } from '@meeting-intel/export';
 import { DEFAULT_MODEL_MANIFESTS, MockLlmAdapter } from '@meeting-intel/ai-adapters';
 import { AudioSetup } from './AudioSetup.js';
+import { jalaliLabel, persianDuration } from './dates.js';
+import { usePwaStatus } from './pwa.js';
 import { MinutesPanel } from './MinutesPanel.js';
 import {
   type AppSettings,
@@ -113,6 +115,8 @@ export function App() {
 
   // New manual segment state inside detail view
   const [newSegText, setNewSegText] = useState('');
+
+  const pwa = usePwaStatus();
 
   const updateMinutesDraft = (meetingId: string, draft: MinutesDraft) => {
     setRecords((prev) => prev.map((r) => (r.meeting.id === meetingId ? { ...r, minutes: draft } : r)));
@@ -490,7 +494,8 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <a className="skip-link" href="#main">پرش به محتوای اصلی</a>
+      <aside className="sidebar" aria-label="ناوبری اصلی">
         <div className="brand">
           <img className="brand-mark" src="./icons/icon-192.png" alt="" />
           <span>دستیار جلسات</span>
@@ -499,6 +504,7 @@ export function App() {
           <button
             key={item.id}
             className={`nav-btn ${view === item.id || (view === 'detail' && item.id === 'library') ? 'active' : ''}`}
+            aria-current={view === item.id || (view === 'detail' && item.id === 'library') ? 'page' : undefined}
             onClick={() => setView(item.id)}
           >
             {item.icon}
@@ -513,7 +519,33 @@ export function App() {
             <span className="badge badge-success">
               <ShieldCheck size={14} /> Local-first
             </span>
-            <span className="badge">{settings.defaultMode}</span>
+            <span className="badge" lang="en">{settings.defaultMode}</span>
+            {!pwa.online && (
+              <span className="badge badge-warning" role="status">
+                <AlertTriangle size={14} /> آفلاین — داده‌ها روی این دستگاه می‌ماند
+              </span>
+            )}
+            {pwa.updateReady && (
+              <button
+                className="badge badge-warning"
+                role="status"
+                onClick={() => window.location.reload()}
+                title="نسخهٔ تازه‌ای بارگذاری شده است"
+              >
+                <Download size={14} /> به‌روزرسانی آماده است
+              </button>
+            )}
+            {pwa.installable && !pwa.installed && (
+              <button
+                className="badge"
+                onClick={() => {
+                  void pwa.promptInstall();
+                }}
+                title="نصب به‌عنوان برنامه"
+              >
+                <Plus size={14} /> نصب برنامه
+              </button>
+            )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
@@ -529,7 +561,7 @@ export function App() {
           </div>
         </header>
 
-        <main className="content">
+        <main className="content" id="main" tabIndex={-1}>
           {view === 'dashboard' && (
             <>
               <div className="card welcome-card">
@@ -641,7 +673,7 @@ export function App() {
                 </label>
 
                 {recError && (
-                  <div className="badge badge-danger" style={{ padding: '10px 14px', borderRadius: 8, justifyContent: 'flex-start' }}>
+                  <div className="badge badge-danger" role="alert" aria-live="assertive" style={{ padding: '10px 14px', borderRadius: 8, justifyContent: 'flex-start' }}>
                     <AlertTriangle size={16} /> {recError}
                   </div>
                 )}
@@ -664,7 +696,7 @@ export function App() {
                     </>
                   ) : (
                     <>
-                      <button className="btn" onClick={togglePauseRecording}>
+                      <button className="btn" onClick={togglePauseRecording} title={recState === 'recording' ? 'مکث ضبط' : 'ادامهٔ ضبط'}>
                         {recState === 'recording' ? <><Pause size={18} /> مکث</> : <><Play size={18} /> ادامه</>}
                       </button>
                       <button className="btn btn-primary" onClick={finishRecording}>
@@ -697,11 +729,36 @@ export function App() {
                   />
                 </div>
               </div>
+              {records.length === 0 && (
+                <div className="card empty-state">
+                  <img className="welcome-hero" src="./welcome-hero.png" alt="" />
+                  <h2>هنوز جلسه‌ای ثبت نشده است</h2>
+                  <p className="welcome-text">
+                    اولین جلسه را ضبط کنید: دستگاه ورودی را انتخاب، سطح صدا را بسنجید و پس از
+                    تأیید رضایت، ضبط را شروع کنید. صورت‌جلسهٔ استاندارد با تاریخ شمسی، حاضرین،
+                    تصمیم‌ها و اقدامات به‌صورت خودکار ساخته می‌شود.
+                  </p>
+                  <button className="btn btn-primary" onClick={() => setView('recorder')}>
+                    <Mic size={16} /> شروع اولین جلسه
+                  </button>
+                </div>
+              )}
+
+              {records.length > 0 && filteredRecords.length === 0 && (
+                <div className="card empty-state">
+                  <h2>نتیجه‌ای پیدا نشد</h2>
+                  <p className="welcome-text">برای «{searchQuery}» در عنوان یا متن جلسات چیزی یافت نشد.</p>
+                  <button className="btn" onClick={() => setSearchQuery('')}>پاک کردن جستجو</button>
+                </div>
+              )}
+
+              {filteredRecords.length > 0 && (
               <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
                 <table className="table">
                   <thead>
                     <tr>
                       <th>عنوان</th>
+                      <th>تاریخ</th>
                       <th>مدت</th>
                       <th>حالت</th>
                       <th>وضعیت</th>
@@ -718,8 +775,19 @@ export function App() {
                           >
                             {r.meeting.title}
                           </button>
+                          <div className="row-sub">{r.meeting.folder ?? r.meeting.timezone}</div>
                         </td>
-                        <td className="ltr">{formatTimecode(r.meeting.duration_ms ?? 0)}</td>
+                        <td>
+                          <div>{jalaliLabel(r.meeting.started_at, r.meeting.timezone).short}</div>
+                          <div className="row-sub">
+                            {jalaliLabel(r.meeting.started_at, r.meeting.timezone).weekday} ·{' '}
+                            <span className="ltr">{jalaliLabel(r.meeting.started_at, r.meeting.timezone).time}</span>
+                          </div>
+                        </td>
+                        <td>
+                          {persianDuration(r.meeting.duration_ms ?? 0)}
+                          <div className="row-sub ltr">{formatTimecode(r.meeting.duration_ms ?? 0)}</div>
+                        </td>
                         <td><span className="badge">{r.meeting.mode}</span></td>
                         <td><span className="badge">{r.meeting.status}</span></td>
                         <td style={{ display: 'flex', gap: 6 }}>
@@ -735,6 +803,7 @@ export function App() {
                   </tbody>
                 </table>
               </div>
+              )}
             </>
           )}
 

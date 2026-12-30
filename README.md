@@ -8,7 +8,7 @@ timestamped quote from the transcript.** Nothing leaves the device unless you pa
 companion or explicitly enable a provider.
 
 > **Status / وضعیت:** Phases 0–6 of [`AI-Meeting-Master-Plan.md`](AI-Meeting-Master-Plan.md)
-> are implemented. `npm run build && npm run typecheck && npm test` → **141 tests pass, 0 fail**.
+> are implemented. `npm run build && npm run typecheck && npm test` → **151 tests pass, 0 fail**.
 > Native binaries (Windows installer, Android APK) are **not** built or signed here, and no
 > WER/DER/RTF benchmark was measured — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (what is
 > proven vs. what still needs real devices) and [docs/BLOCKERS.md](docs/BLOCKERS.md).
@@ -24,7 +24,7 @@ companion or explicitly enable a provider.
 ```bash
 npm install                 # همان npm workspaces، بدون ابزار اضافه
 npm run build               # build کل monorepo (exit 0)
-npm test                    # 141 tests: contracts/engine/export/adapters/api/web/desktop/android
+npm test                    # 151 tests: contracts/engine/export/adapters/api/web/desktop/android
 npm run typecheck           # TypeScript strict در همه پکیج‌ها
 ```
 
@@ -37,6 +37,15 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
   ارسال نمی‌شود.
 - **جلسات → جزئیات** → پخش صوت، رونویسی زمان‌دار، تب‌های صورت‌جلسه/وظایف/کیفیت،
   خروجی TXT/MD/JSON/SRT/VTT/CSV.
+- **تب «تاریخ»** در فهرست جلسات، تاریخ شمسی را از همان تقویم مشترک `@meeting-intel/export`
+  می‌گیرد (`src/dates.ts`)؛ در نتیجه آنچه در فهرست می‌بینید با آنچه در صورت‌جلسه چاپ می‌شود
+  یکی است (`۱۴۰۵/۱۰/۰۹`، عدد فارسی، با fallback به ISO اگر تقویم در مرورگر نبود).
+- **صورت‌جلسهٔ استاندارد** (قالب `2026.1`، ۱۱ بخش الزامی): پیش‌نویس رئیس/دبیر/محل/محرمانگی/
+  دستور/تصمیم‌ها/ریسک‌ها را می‌توان ویرایش و با `PUT /v1/meetings/{id}/minutes` ذخیره کرد؛
+  قفل ویرایش هم‌زمان با `expected_revision` و خطای `REVISION_CONFLICT`. خروجی:
+  `markdown` · `html` (A4 راست‌به‌چپ آماده چاپ) · `docx` · `zip` (اسناد + CSV + شواهد).
+- **PWA**: نصب‌پذیر، آفلاین‌شونده، با نوار وضعیت «آفلاین» و «به‌روزرسانی آماده است»؛
+  service worker هرگز به `/v1` دست نمی‌زند.
 - **پرسش از AI** فقط روی بخش‌های مرتبط با سوال اجرا می‌شود (context pack) و پاسخ با شاهد
   نمایش داده می‌شود.
 - **وارد کردن فایل** (WAV/MP3/M4A/MP4/WebM/FLAC) برای جلسات قبلی.
@@ -45,7 +54,7 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
 ```bash
 npm run dev:api             # 127.0.0.1:8787، token = dev-local-token
 open http://127.0.0.1:8787/console   # کنسول عملیاتی فارسی
-npm run openapi             # بازتولید docs/openapi.json (36 path / 66 operation)
+npm run openapi             # بازتولید docs/openapi.json + services/api/openapi.json (۳۷ path / ۴۴ operation)
 ```
 API فقط روی loopback bind می‌شود مگر `MI_ALLOW_REMOTE=1`. جدول کامل متغیرها:
 [docs/API.md](docs/API.md).
