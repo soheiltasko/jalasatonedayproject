@@ -132,6 +132,24 @@
    (`localStorage`/IndexedDB), so a meeting recorded purely in the web app must be pushed to the
    companion before its minutes appear here. Web→API sync does not exist in either direction yet.
 
+## 24. Signature honesty — what is still not real (added 2026-12-30)
+
+`document.approval.chair_signed` / `secretary_signed` / `pending_signatures` now separate «this
+person is named in section ۱» from «this person signed», in Markdown, HTML, DOCX, web, console and
+Android. That removes the misleading-rendering risk, **not** the identity risk:
+
+1. **A signature is a typed name.** No key, no certificate, no password — anyone holding a valid
+   token can call `POST /minutes/approval` and sign as anyone. The audit trail records what was
+   claimed, not who proved it.
+2. **No cryptographic binding in the file.** The DOCX/HTML carry a text stamp; nothing ties the
+   bytes to the signer, so a document can be edited after signing with no way to detect it. Real
+   non-repudiation (PDF digital signature, or a detached signature + manifest) is not implemented.
+3. **Withdrawal is same-name, not same-session.** A case-folded name compare is the only check, so
+   two people with the same name can revoke each other.
+4. **Web approval stays local.** `draft.approval` in the browser is written to `localStorage` and
+   never reaches the API, so a web-approved minute is unaudited and the server's
+   `pending_signatures` list is unchanged — the two paths are still unmerged (§18, §23.3).
+
 ## 21. Minutes-draft / Jalali-UI / Android-minutes pass — still unverified (added 2026-12-30)
 
 1. **The Android minutes screen is compile-proved only on a runner, never on a handset.**

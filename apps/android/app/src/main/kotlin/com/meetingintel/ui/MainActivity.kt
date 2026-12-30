@@ -247,6 +247,7 @@ private fun MinutesPanel(companionUrl: String, token: String) {
     var signer by remember { mutableStateOf("") }
     var signedChair by remember { mutableStateOf("") }
     var signedSecretary by remember { mutableStateOf("") }
+    var pendingSignatures by remember { mutableStateOf("") }
 
     Button(onClick = {
         message = loadingText
@@ -276,6 +277,7 @@ private fun MinutesPanel(companionUrl: String, token: String) {
                     absentText = draftNames(minutes.document, "draft_absent")
                     signedChair = minutes.document.optString("draft_chair")
                     signedSecretary = minutes.document.optString("draft_secretary")
+                    pendingSignatures = pendingOf(minutes.document)
                     message = "${minutes.documentNoFa} · ${minutes.jalaliLong} · ${minutes.duration}"
                 }
             }
@@ -411,6 +413,13 @@ private fun MinutesPanel(companionUrl: String, token: String) {
         Text(headline, style = MaterialTheme.typography.titleMedium)
     }
     Text(message, style = MaterialTheme.typography.bodySmall)
+    if (pendingSignatures.isNotBlank()) {
+        Text(
+            stringResource(R.string.minutes_pending, pendingSignatures),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
     if (gap) {
         Text(gapText, style = MaterialTheme.typography.bodySmall)
     }
@@ -420,6 +429,12 @@ private fun MinutesPanel(companionUrl: String, token: String) {
             Text(line, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Start)
         }
     }
+}
+
+/** Roles that still owe a signature, read from the server-built document (never guessed here). */
+private fun pendingOf(document: org.json.JSONObject): String {
+    val names = document.optJSONObject("approval")?.optJSONArray("pending_signatures") ?: return ""
+    return (0 until names.length()).joinToString("، ") { names.getString(it) }
 }
 
 /** Newest track id from the local store; the durable queue is keyed by track. */

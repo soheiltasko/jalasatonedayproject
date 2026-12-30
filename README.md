@@ -8,7 +8,7 @@ timestamped quote from the transcript.** Nothing leaves the device unless you pa
 companion or explicitly enable a provider.
 
 > **Status / وضعیت:** Phases 0–6 of [`AI-Meeting-Master-Plan.md`](AI-Meeting-Master-Plan.md)
-> are implemented. `npm run build && npm run typecheck && npm test` → **159 tests pass, 0 fail**.
+> are implemented. `npm run build && npm run typecheck && npm test` → **163 tests pass, 0 fail**.
 > Native binaries (Windows installer, Android APK) are **not** built or signed here, and no
 > WER/DER/RTF benchmark was measured — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (what is
 > proven vs. what still needs real devices) and [docs/BLOCKERS.md](docs/BLOCKERS.md).
@@ -24,7 +24,7 @@ companion or explicitly enable a provider.
 ```bash
 npm install                 # همان npm workspaces، بدون ابزار اضافه
 npm run build               # build کل monorepo (exit 0)
-npm test                    # 159 tests: contracts/engine/export/adapters/api/web/desktop/android
+npm test                    # 163 tests: contracts/engine/export/adapters/api/web/desktop/android
 npm run typecheck           # TypeScript strict در همه پکیج‌ها
 ```
 
@@ -44,6 +44,11 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
   و در API با `POST /v1/meetings/{id}/minutes/approval`. بدون هیچ حاضر تأییدشده قابل تأیید نیست،
   فقط همان امضاکننده می‌تواند پس بگیرد، و `approved_*` از بدنهٔ PUT پذیرفته نمی‌شود تا هیچ ویرایشی
   نتواند امضا را جعل یا پاک کند.
+- **نامِ چاپ‌شده با امضا اشتباه نمی‌شود**: نام رئیس/دبیر حتی وقتی امضا نشده‌اند در بخش ۱ و ۱۱ چاپ
+  می‌شوند، ولی `document.approval` هم `chair_signed`/`secretary_signed` دارد و هم
+  `pending_signatures` (فهرست نقش‌های در انتظار امضا). خروجی Markdown/HTML/DOCX برای جای امضای خالی
+  «— امضا نکرده» و خط «امضای باقی‌مانده: …» می‌گذارد و وب، کنسول و اندروید همین را نشان می‌دهند؛
+  پس هیچ‌کس از روی یک اسم، سند را امضاشده نمی‌پندارد.
 - **بخش ۲ (حاضرین و غایبین)** در وب و API قابل ویرایش است: `present` / `absent` در پیش‌نویس
   ذخیره می‌شوند، نام تکراری یک ردیف می‌سازد، نامِ ناشناس به فهرست اضافه می‌شود و اگر کسی در هر دو
   فهرست باشد «غایب» ثبت می‌شود — هیچ شرکت‌کننده‌ای حذف نمی‌شود.
@@ -55,7 +60,7 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
   (`PUT`) و امضا یا پس‌گرفتن امضا می‌زند (`POST /v1/meetings/{id}/minutes/approval`)؛ پیام
   «نسخهٔ شما قدیمی است» از پیام قطعی اتصال جداست و هیچ نوشتنی محلی شبیه‌سازی نمی‌شود.
 - **کنسول عملیاتی** (`/console`) یک پنل صورت‌جلسه دارد: انتخاب جلسه، نمایش شمارهٔ سند/تاریخ
-  شمسی/مدت/وضعیت حضور/امضاها/هشدارهای کیفیت، ویرایش حاضرین و غایبین، امضا و پس‌گرفتن.
+  شمسی/مدت/وضعیت حضور/«امضای باقی‌مانده»/هشدارهای کیفیت، ویرایش حاضرین و غایبین، امضا و پس‌گرفتن.
   تضاد نسخه (۴۰۹) پیام «نسخهٔ شما قدیمی است + نسخهٔ فعلی» می‌دهد و دوباره می‌خواند؛ قطعی سرویس
   پیام دیگری می‌دهد. مقادیر با `textContent` نوشته می‌شوند (بدون `innerHTML`).
 - **PWA**: نصب‌پذیر، آفلاین‌شونده، با نوار وضعیت «آفلاین» و «به‌روزرسانی آماده است»؛
@@ -150,7 +155,7 @@ docs/                             PLAN · ARCHITECTURE · API · THREAT-MODEL ·
 ## 5. Testing
 
 ```bash
-npm test                # 159 tests (37 packages + 30 api + 26 web + 26 desktop + 24 android + 16 CI)
+npm test                # 163 tests (38 packages + 31 api + 27 web + 26 desktop + 25 android + 16 CI)
 npm run test:ci         # repo-level tests validating .github/workflows/ci.yml
 npm run check:native    # structural lint of 12 Rust + 16 Kotlin files
 npm run models:report   # model/license gate: which models may actually install

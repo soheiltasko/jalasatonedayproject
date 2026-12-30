@@ -554,9 +554,20 @@ export function MinutesPanel({
           <CheckCircle2 size={14} /> تأیید و امضا
         </h4>
         <div className="minutes-sign">
-          <div>رئیس جلسه: {document_.approval.chair_name}</div>
-          <div>دبیر جلسه: {document_.approval.secretary_name}</div>
+          <div>
+            رئیس جلسه: {document_.approval.chair_name}
+            {document_.approval.chair_signed ? '' : document_.approval.chair_name === 'ثبت نشده' ? '' : ' (امضا نکرده)'}
+          </div>
+          <div>
+            دبیر جلسه: {document_.approval.secretary_name}
+            {document_.approval.secretary_signed ? '' : document_.approval.secretary_name === 'ثبت نشده' ? '' : ' (امضا نکرده)'}
+          </div>
           <div>تاریخ تأیید: {document_.approval.approved_at}</div>
+          <div className={document_.approval.pending_signatures.length ? 'sign-pending' : 'sign-done'}>
+            {document_.approval.pending_signatures.length
+              ? `امضای باقی‌مانده: ${document_.approval.pending_signatures.join('، ')}`
+              : 'همهٔ امضاها ثبت شده است'}
+          </div>
         </div>
         {editing && (
           <div className="sign-controls">

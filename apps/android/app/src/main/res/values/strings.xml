@@ -38,6 +38,7 @@
     <string name="minutes_present">حاضرین تأییدشده (هر خط یک نفر)</string>
     <string name="minutes_absent">غایبین (هر خط یک نفر)</string>
     <string name="minutes_signer">نام امضاکننده</string>
+    <string name="minutes_pending">امضای باقی‌مانده: %1$s</string>
     <string name="minutes_unsign_unknown">شما امضای ثبت‌شده‌ای ندارید که پس بگیرید</string>
     <string name="btn_save_attendance">ذخیرهٔ حاضرین و غایبین</string>
     <string name="btn_sign_chair">امضای رئیس جلسه</string>

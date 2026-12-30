@@ -37,6 +37,7 @@
     <string name="minutes_present">Confirmed attendees (one per line)</string>
     <string name="minutes_absent">Absent (one per line)</string>
     <string name="minutes_signer">Signer name</string>
+    <string name="minutes_pending">Signatures still missing: %1$s</string>
     <string name="minutes_unsign_unknown">You have no recorded signature to withdraw</string>
     <string name="btn_save_attendance">Save attendance</string>
     <string name="btn_sign_chair">Sign as chair</string>

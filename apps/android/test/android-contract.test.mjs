@@ -427,3 +427,17 @@ test('the phone can save attendance and sign the minutes without overwriting any
   assert.match(fa, /<string name="btn_sign_chair">امضای رئیس جلسه<\/string>/);
   assert.match(fa, /<string name="btn_unsign">پس‌گرفتن امضای من<\/string>/);
 });
+
+test('the pending-signature list comes from the server document, not a local guess', () => {
+  const ui = read('app/src/main/kotlin/com/meetingintel/ui/MainActivity.kt');
+  assert.ok(ui.includes('pending_signatures'), 'the phone reads approval.pending_signatures');
+  assert.match(ui, /optJSONObject\("approval"\)\?\.optJSONArray\("pending_signatures"\)/);
+  assert.ok(ui.includes('minutes_pending'), 'the phone renders the pending line');
+  // the server is the single source of truth: no timestamp sniffing on the handset
+  assert.ok(!/approved_at"\)\.isNotBlank/.test(ui), 'no local signature inference');
+  for (const file of ['app/src/main/res/values/strings.xml', 'app/src/main/res/values-en/strings.xml']) {
+    assert.ok(read(file).includes('name="minutes_pending"'), `${file} must carry minutes_pending`);
+  }
+  assert.match(read('app/src/main/res/values/strings.xml'), /<string name="minutes_pending">امضای باقی‌مانده: %1\$s<\/string>/);
+  assert.match(read('app/src/main/res/values-en/strings.xml'), /<string name="minutes_pending">Signatures still missing: %1\$s<\/string>/);
+});

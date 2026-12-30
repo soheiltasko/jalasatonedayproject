@@ -184,6 +184,16 @@
 | Web minutes/audio | 7 tests: PWA manifest/icons, SW bypass rules, index.html metadata, panel export paths, extractive label, audio setup persistence, no untranslated/CJK copy | real device meter test with a loudspeaker; browser print preview |
 | Brand | desktop/android tests assert committed artwork and that the placeholder generator cannot overwrite it | visual check on a Windows taskbar + Android launcher |
 
+## Guards added from section ۱۱ signature honesty
+
+| area | automated | manual / open |
+|---|---|---|
+| Export renderers | export suite: an unsigned chair renders `مریم احمدی — امضا نکرده` and `**امضای باقی‌مانده:** رئیس جلسه، دبیر جلسه` in Markdown, the same in HTML, and in the **DOCX part read back from the zip** (`word/document.xml`); half-signed leaves only `دبیر جلسه`; fully signed has no warning and exactly two `✓` | opening the DOCX in Word/LibreOffice |
+| API | api suite: `GET` → both roles pending; chair approval → `['دبیر جلسه']` + `chair_signed: true`; secretary approval → `[]` + Jalali stamp; **withdraw puts the role back on the list** (approval is not monotonic) | — |
+| Console | renders `امضای باقی‌مانده:` / `هیچ امضایی ثبت نشده` from `document.approval` | browser click-through |
+| Web | panel reads `document_.approval.chair_signed` / `secretary_signed` / `pending_signatures`; the test forbids inferring state from `draft.approval.at` | — |
+| Android | `pendingOf(document)` reads `approval.pending_signatures` from server JSON, no timestamp sniffing, `minutes_pending` in **both** `values/` and `values-en/` | the phone has not run this code |
+
 ## Guards added from the operator console (minutes panel)
 
 | area | automated | manual / open |

@@ -244,7 +244,19 @@ async function mnGet() {
   box.appendChild(mnRow('شمارهٔ سند:', d.document_no_fa || d.document_no || '—'));
   box.appendChild(mnRow('تاریخ:', (dates.jalali_long || '—') + ' · ' + (dates.weekday || '—') + ' · ' + (dates.start_time || '—') + ' تا ' + (dates.end_time || '—') + ' (' + (dates.duration || '—') + ')'));
   box.appendChild(mnRow('حضور:', mnCount(roster.present) + ' حاضر · ' + mnCount(roster.absent) + ' غایب · ' + mnCount(roster.unconfirmed) + ' تأییدنشده'));
-  box.appendChild(mnRow('امضا:', 'رئیس ' + (ap.chair_name || '—') + ' · دبیر ' + (ap.secretary_name || '—') + ' · ' + (ap.approved_at || '—')));
+  var signed = [];
+  if (ap.chair_signed) signed.push('رئیس ' + (ap.chair_name || ''));
+  if (ap.secretary_signed) signed.push('دبیر ' + (ap.secretary_name || ''));
+  var pending = Array.isArray(ap.pending_signatures) ? ap.pending_signatures : [];
+  var signRow = mnRow(
+    'امضا:',
+    signed.length ? signed.join(' · ') + ' · ' + (ap.approved_at || '—') : 'هیچ امضایی ثبت نشده'
+  );
+  if (!signed.length) signRow.className = 'flag';
+  box.appendChild(signRow);
+  var pendRow = mnRow('امضای باقی‌مانده:', pending.length ? pending.join('، ') : 'هیچ — سند کامل امضا شده است');
+  if (pending.length) pendRow.className = 'flag';
+  box.appendChild(pendRow);
   var qa = Array.isArray(d.qa) ? d.qa : [];
   var qaRow = mnRow('هشدارهای کیفیت داده:', qa.length ? qa.length + ' مورد (بخش ۱۰ را ببینید)' : 'هیچ');
   if (qa.length) qaRow.className = 'flag';

@@ -338,3 +338,17 @@ test('section ۱۱ cannot be approved by accident and cannot be forged', () => {
   assert.match(store, /approval\?: \{ chair\?: string; secretary\?: string; at\?: string \}/);
   assert.match(css, /\.sign-controls/);
 });
+
+test('the minutes panel separates a printed name from a real signature', () => {
+  // section ۱ prints chair/secretary names whether or not they signed; the panel must not blur that
+  assert.ok(minutes.includes('document_.approval.chair_signed'), 'the panel reads the signed flag');
+  assert.ok(minutes.includes('document_.approval.secretary_signed'));
+  assert.ok(minutes.includes('document_.approval.pending_signatures'), 'the panel lists outstanding signatures');
+  assert.match(minutes, /امضای باقی‌مانده:/);
+  assert.match(minutes, /\(امضا نکرده\)/);
+  assert.match(minutes, /همهٔ امضاها ثبت شده است/);
+  assert.match(css, /\.sign-pending/);
+  assert.match(css, /\.sign-done/);
+  // and the state is never re-derived from a timestamp in the browser
+  assert.ok(!/draft\.approval\.at\s*&&\s*!.*signed/.test(minutes), 'no local inference of signature state');
+});

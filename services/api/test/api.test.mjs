@@ -1374,6 +1374,76 @@ test('the operator console ships a working minutes panel (and its script is vali
   assert.ok(html.includes('PDF'), 'the console states PDF is intentionally absent');
 });
 
+test('the minutes document reports which signatures are still outstanding', async () => {
+  const built = await makeApp();
+  const seeded = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: { title: 'وضعیت امضا' },
+  });
+  const meeting = seeded.json().meeting;
+  const url = `/v1/meetings/${meeting.id}/minutes`;
+  const approvalUrl = `/v1/meetings/${meeting.id}/minutes/approval`;
+
+  await built.app.inject({
+    method: 'PUT',
+    url,
+    headers: AUTH,
+    payload: { present: ['سارا احمدی', 'نرگس کریمی'], absent: [], expected_revision: 0 },
+  });
+
+  // nothing signed yet
+  const fresh = (await built.app.inject({ method: 'GET', url, headers: AUTH })).json();
+  assert.deepEqual(fresh.document.approval.pending_signatures, ['رئیس جلسه', 'دبیر جلسه']);
+  assert.equal(fresh.document.approval.chair_signed, false);
+
+  // chair signs: only the secretary is outstanding, and the chair cell is marked as signed
+  const half = (
+    await built.app.inject({
+      method: 'POST',
+      url: approvalUrl,
+      headers: AUTH,
+      payload: { actor_role: 'chair', actor_name: 'سارا احمدی' },
+    })
+  ).json();
+  assert.deepEqual(half.document.approval.pending_signatures, ['دبیر جلسه']);
+  assert.equal(half.document.approval.chair_signed, true);
+  assert.equal(half.document.approval.secretary_signed, false);
+  // section ۱ prints a name for the secretary as well — the document must not imply she signed
+  assert.match(half.document.approval.secretary_name, /ثبت نشده|نرگس|./);
+
+  const done = (
+    await built.app.inject({
+      method: 'POST',
+      url: approvalUrl,
+      headers: AUTH,
+      payload: { actor_role: 'secretary', actor_name: 'نرگس کریمی' },
+    })
+  ).json();
+  assert.deepEqual(done.document.approval.pending_signatures, []);
+  assert.equal(done.document.approval.secretary_signed, true);
+  assert.match(done.document.approval.approved_at, /[\u06f0-\u06f9]{4}\/[\u06f0-\u06f9]{2}\/[\u06f0-\u06f9]{2}/);
+
+  // revoking puts the role back on the pending list — an approval is not monotonic
+  const revoked = (
+    await built.app.inject({
+      method: 'POST',
+      url: approvalUrl,
+      headers: AUTH,
+      payload: { actor_role: 'secretary', actor_name: 'نرگس کریمی', revoke: true },
+    })
+  ).json();
+  assert.deepEqual(revoked.document.approval.pending_signatures, ['دبیر جلسه']);
+  assert.equal(revoked.document.approval.secretary_signed, false);
+
+  // the same fields must be visible to the operator console
+  const console = await built.app.inject({ method: 'GET', url: '/' });
+  assert.match(console.body, /ap\.pending_signatures/);
+  assert.match(console.body, /امضای باقی‌مانده:/);
+  assert.match(console.body, /هیچ امضایی ثبت نشده/);
+});
+
 test('the exact payloads the console sends are accepted by the API', async () => {
   const built = await makeApp();
   const seeded = await built.app.inject({

@@ -299,7 +299,20 @@ export interface MinutesDocument {
   }[];
   risks: string[];
   next: { when: string; topic: string };
-  approval: { chair_name: string; secretary_name: string; approved_at: string };
+  approval: {
+    chair_name: string;
+    secretary_name: string;
+    approved_at: string;
+    /**
+     * True only when that role actually signed (`input.approval.*_name`). The *name* fields fall
+     * back to the section-۱ chair/secretary so the signature block still says who owes a
+     * signature — without this flag a printed name could be mistaken for a completed signature.
+     */
+    chair_signed: boolean;
+    secretary_signed: boolean;
+    /** Roles that still owe a signature, in template order. Empty means the document is fully signed. */
+    pending_signatures: string[];
+  };
   appendix: {
     files: string[];
     speakers: MinutesSpeakerShare[];
@@ -311,6 +324,11 @@ export interface MinutesDocument {
 }
 
 export const MISSING = 'ثبت نشده';
+
+/** Labels for the two signature slots of section ۱۱. */
+export const SIGN_ROLE_CHAIR = 'رئیس جلسه';
+export const SIGN_ROLE_SECRETARY = 'دبیر جلسه';
+export const UNSIGNED_SUFFIX = ' — امضا نکرده';
 const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 const ACTION_STATUS_FA: Record<string, string> = {
   open: 'باز',
@@ -668,16 +686,26 @@ export function buildMinutesDocument(input: MinutesInput): MinutesDocument {
     }),
     risks: (input.risks ?? []).map((text) => cleanText(text)),
     next: { when: nextLabel, topic: cleanText(input.nextMeetingTopic ?? null) },
-    approval: {
-      chair_name: cleanText(input.approval?.chair_name ?? input.chair ?? null),
-      secretary_name: cleanText(input.approval?.secretary_name ?? input.secretary ?? null),
-      approved_at: input.approval?.approved_at
-        ? cleanText(
-            (calendar ? formatJalaliDate(new Date(input.approval.approved_at), tz) : null) ??
-            input.approval.approved_at,
-          )
-        : MISSING,
-    },
+    approval: (() => {
+      const chairSigned = Boolean(input.approval?.chair_name && input.approval.chair_name.trim());
+      const secretarySigned = Boolean(input.approval?.secretary_name && input.approval.secretary_name.trim());
+      return {
+        chair_name: cleanText(input.approval?.chair_name ?? input.chair ?? null),
+        secretary_name: cleanText(input.approval?.secretary_name ?? input.secretary ?? null),
+        approved_at: input.approval?.approved_at
+          ? cleanText(
+              (calendar ? formatJalaliDate(new Date(input.approval.approved_at), tz) : null) ??
+              input.approval.approved_at,
+            )
+          : MISSING,
+        chair_signed: chairSigned,
+        secretary_signed: secretarySigned,
+        pending_signatures: [
+          ...(chairSigned ? [] : [SIGN_ROLE_CHAIR]),
+          ...(secretarySigned ? [] : [SIGN_ROLE_SECRETARY]),
+        ],
+      };
+    })(),
     appendix: {
       files: [...(input.attachments ?? [])],
       speakers: speakerShares,

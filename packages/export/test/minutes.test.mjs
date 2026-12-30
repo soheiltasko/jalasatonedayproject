@@ -286,6 +286,53 @@ test('markdown renders all eleven numbered sections plus signature and provenanc
   assert.match(md, /سارا احمدی — رئیس جلسه/);
 });
 
+test('an unsigned chair is never shown as if it had signed', () => {
+  // section ۱ falls back to the recorded chair/secretary names, so section ۱۱ must distinguish
+  // "this person chairs the meeting" from "this person signed the document"
+  const unsigned = doc({ chair: 'مریم احمدی', secretary: 'حسین موسوی' });
+  assert.equal(unsigned.approval.chair_name, 'مریم احمدی');
+  assert.equal(unsigned.approval.chair_signed, false, 'a section ۱ name is not a signature');
+  assert.deepEqual(unsigned.approval.pending_signatures, ['رئیس جلسه', 'دبیر جلسه']);
+  assert.equal(unsigned.approval.approved_at, 'ثبت نشده');
+
+  const md = exportMinutesMarkdown(unsigned);
+  assert.match(md, /\*\*امضای باقی‌مانده:\*\* رئیس جلسه، دبیر جلسه/);
+  assert.match(md, /مریم احمدی — امضا نکرده/);
+
+  const html = exportMinutesHtml(unsigned);
+  assert.match(html, /امضای باقی‌مانده/);
+  assert.match(html, /امضا نکرده/);
+
+  // the docx part is deflate-free in this writer, so the warning must be readable in the package
+  const docx = new TextDecoder().decode(readZipEntries(exportMinutesDocx(unsigned)).get('word/document.xml'));
+  assert.ok(docx.includes('امضا نکرده'), 'the docx names the outstanding signer');
+  assert.ok(docx.includes('امضای باقی‌مانده'), 'the docx carries the pending line');
+
+  // one signature recorded: only the other role is still pending
+  const half = doc({
+    chair: 'مریم احمدی',
+    secretary: 'حسین موسوی',
+    approval: { chair_name: 'مریم احمدی', secretary_name: null, approved_at: '2026-03-21T10:00:00.000Z' },
+  });
+  assert.equal(half.approval.chair_signed, true);
+  assert.equal(half.approval.secretary_signed, false);
+  assert.deepEqual(half.approval.pending_signatures, ['دبیر جلسه']);
+  assert.match(exportMinutesMarkdown(half), /\*\*امضای باقی‌مانده:\*\* دبیر جلسه/);
+  assert.match(exportMinutesMarkdown(half), /مریم احمدی ✓/);
+
+  // fully signed: no pending line, both cells ticked
+  const signed = doc({
+    chair: 'مریم احمدی',
+    secretary: 'حسین موسوی',
+    approval: { chair_name: 'مریم احمدی', secretary_name: 'حسین موسوی', approved_at: '2026-03-21T10:00:00.000Z' },
+  });
+  assert.deepEqual(signed.approval.pending_signatures, []);
+  const signedMd = exportMinutesMarkdown(signed);
+  assert.doesNotMatch(signedMd, /امضای باقی‌مانده/);
+  assert.doesNotMatch(signedMd, /امضا نکرده/);
+  assert.equal((signedMd.match(/✓/g) || []).length, 2);
+});
+
 test('html is RTL, print-ready and escapes injected markup', () => {
   const d = doc({ meeting: { ...base, title: 'تزریق <img src=x onerror=alert(1)> «تست»' } });
   const html = exportMinutesHtml(d);

@@ -1,4 +1,14 @@
-import { MISSING, formatPersianDuration, toFaDigits, type MinutesDocument } from './minutes.js';
+import { MISSING, UNSIGNED_SUFFIX, formatPersianDuration, toFaDigits, type MinutesDocument } from './minutes.js';
+
+/**
+ * Section ۱۱ cell text. A name printed because that person chairs the meeting must not look like a
+ * completed signature, so an outstanding slot is labelled explicitly.
+ */
+function signCell(name: string, signed: boolean): string {
+  if (signed) return `${name} ✓`;
+  if (name === MISSING) return MISSING;
+  return `${name}${UNSIGNED_SUFFIX}`;
+}
 import { buildZip, type ZipEntryLike } from './zip.js';
 
 export type { ZipEntryLike };
@@ -126,7 +136,11 @@ export function exportMinutesMarkdown(doc: MinutesDocument): string {
   rows.push('');
   rows.push('| رئیس جلسه | دبیر جلسه | تاریخ تأیید |');
   rows.push('|:--|:--|:--|');
-  rows.push(`| ${doc.approval.chair_name} | ${doc.approval.secretary_name} | ${doc.approval.approved_at} |`);
+  rows.push(`| ${signCell(doc.approval.chair_name, doc.approval.chair_signed)} | ${signCell(doc.approval.secretary_name, doc.approval.secretary_signed)} | ${doc.approval.approved_at} |`);
+  if (doc.approval.pending_signatures.length) {
+    rows.push('');
+    rows.push(`**امضای باقی‌مانده:** ${doc.approval.pending_signatures.join('، ')}`);
+  }
   rows.push('');
   rows.push('امضای رئیس جلسه: ───────────────  ·  امضای دبیر جلسه: ───────────────');
   rows.push('');
@@ -324,8 +338,18 @@ export function exportMinutesHtml(doc: MinutesDocument): string {
   <section><h2>۱۰. کیفیت داده و هشدارها</h2><div class="warn">${list(doc.qa.length ? doc.qa : ['هشداری ثبت نشد.'])}</div></section>
   <section><h2>۱۱. تأیید و امضا</h2>${table(
     ['رئیس جلسه', 'دبیر جلسه', 'تاریخ تأیید'],
-    [[doc.approval.chair_name, doc.approval.secretary_name, doc.approval.approved_at]],
-  )}<div class="sign"><div>امضای رئیس جلسه</div><div>امضای دبیر جلسه</div></div></section>
+    [
+      [
+        signCell(doc.approval.chair_name, doc.approval.chair_signed),
+        signCell(doc.approval.secretary_name, doc.approval.secretary_signed),
+        doc.approval.approved_at,
+      ],
+    ],
+  )}${
+    doc.approval.pending_signatures.length
+      ? `<p class="missing">امضای باقی‌مانده: ${escapeHtml(doc.approval.pending_signatures.join('، '))}</p>`
+      : ''
+  }<div class="sign"><div>امضای رئیس جلسه</div><div>امضای دبیر جلسه</div></div></section>
   <section><h2>پیوست الف — نقشهٔ گویندگان</h2>${speakerTable}</section>
   <section><h2>پیوست ب — نمای ترنسکریپت</h2>${transcript}</section>
   <footer>
@@ -572,9 +596,18 @@ export function exportMinutesDocx(doc: MinutesDocument): Uint8Array {
   body.push(
     docxTable(
       ['رئیس جلسه', 'دبیر جلسه', 'تاریخ تأیید'],
-      [[doc.approval.chair_name, doc.approval.secretary_name, doc.approval.approved_at]],
+      [
+        [
+          signCell(doc.approval.chair_name, doc.approval.chair_signed),
+          signCell(doc.approval.secretary_name, doc.approval.secretary_signed),
+          doc.approval.approved_at,
+        ],
+      ],
     ),
   );
+  if (doc.approval.pending_signatures.length) {
+    body.push(paragraph(`امضای باقی‌مانده: ${doc.approval.pending_signatures.join('، ')}`, { size: 10 }));
+  }
   body.push(paragraph('امضای رئیس جلسه: ───────────────────   امضای دبیر جلسه: ───────────────────', { size: 10 }));
   body.push(paragraph('پیوست — نقشهٔ گویندگان و نمای ترنسکریپت', { bold: true, size: 12 }));
   body.push(
