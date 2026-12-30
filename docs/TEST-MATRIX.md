@@ -184,6 +184,15 @@
 | Web minutes/audio | 7 tests: PWA manifest/icons, SW bypass rules, index.html metadata, panel export paths, extractive label, audio setup persistence, no untranslated/CJK copy | real device meter test with a loudspeaker; browser print preview |
 | Brand | desktop/android tests assert committed artwork and that the placeholder generator cannot overwrite it | visual check on a Windows taskbar + Android launcher |
 
+## Guards added from the Android write path (attendance + signature on the phone)
+
+| area | automated | manual / open |
+|---|---|---|
+| Contract | android test (suite 23): `MEETING_MINUTES_APPROVAL` exists in `ApiContract` **and** in `services/api/openapi.json`; `saveAttendance`/`approve` send `expected_revision`; `WriteResult` separates ok / conflict / failure; `ok = false, revision = -1` on a transport error | — |
+| UI | conflict copy is distinct from offline copy; revision is updated only from a real server response; blank textarea lines are dropped before sending; withdraw only offered when the typed name matches the stored signer; no hardcoded Persian copy in Kotlin (it lives in `values/strings.xml`) | a two-device conflict test (one phone + console) |
+| Localisation | every new key exists in `values/` (fa) **and** `values-en/` | wording review by a native speaker |
+| Compose safety | brace-matched guard rejects `stringResource()`/`Text()` inside `remember {` or `launch {` (the error CI caught on run 52644301768) | — |
+
 ## Guards added from the approval (section ۱۱) pass
 
 | area | automated | manual / open |

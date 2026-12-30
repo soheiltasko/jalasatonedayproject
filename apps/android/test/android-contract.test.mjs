@@ -354,3 +354,38 @@ test('MeetingDao exposes the newest meeting for the minutes screen', () => {
   assert.match(db, /SELECT id FROM meeting ORDER BY started_at DESC LIMIT 1/);
   assert.match(db, /suspend fun latestId\(\): String\?/);
 });
+
+test('the phone can save attendance and sign the minutes without overwriting anyone', () => {
+  const contract = kt('net', 'ApiContract.kt');
+  const client = kt('net', 'MinutesClient.kt');
+  const ui = read('app/src/main/kotlin/com/meetingintel/ui/MainActivity.kt');
+
+  assert.match(contract, /const val MEETING_MINUTES_APPROVAL = "\$API_PREFIX\/meetings\/\{id\}\/minutes\/approval"/);
+
+  // writes are optimistic-locked: the revision read from the server is sent back unchanged
+  assert.match(client, /put\("expected_revision", expectedRevision\)/);
+  assert.match(client, /val revision: Int get\(\) = document\.optInt\("revision", 0\)/);
+  assert.match(client, /status == HttpURLConnection\.HTTP_CONFLICT \|\| code == "REVISION_CONFLICT"/);
+  assert.match(client, /data class WriteResult\(val ok: Boolean, val conflict: Boolean, val revision: Int, val code: String\?\)/);
+  assert.match(client, /fun saveAttendance\(meetingId: String, present: List<String>, absent: List<String>, expectedRevision: Int\)/);
+  assert.match(client, /fun approve\(meetingId: String, role: String, name: String, revoke: Boolean, expectedRevision: Int\)/);
+  assert.match(client, /put\("actor_role", role\)/);
+  assert.match(client, /put\("revoke", revoke\)/);
+  // a failed write must never be reported as success, and never crash the screen
+  assert.match(client, /ok = false, conflict = false, revision = -1/);
+
+  // the UI distinguishes a conflict from an offline companion
+  assert.match(ui, /write\.conflict -> conflictText/);
+  assert.match(ui, /write == null -> "\$unavailableText/);
+  assert.match(ui, /if \(write != null && write\.revision >= 0\) revision = write\.revision/);
+  assert.match(ui, /lineList\(presentText\)/);
+  assert.match(ui, /value\.lineSequence\(\)\.map \{ it\.trim\(\) \}\.filter \{ it\.isNotEmpty\(\) \}/);
+  // withdrawal is only offered to the hand that signed
+  assert.match(ui, /name\.equals\(signedChair, ignoreCase = true\) -> "chair"/);
+  assert.match(ui, /message = unsignUnknownText/);
+  assert.ok(ui.includes('نسخهٔ شما قدیمی است') === false, 'UI copy lives in resources, not hardcoded');
+  const fa = read('app/src/main/res/values/strings.xml');
+  assert.match(fa, /<string name="minutes_conflict">نسخهٔ شما قدیمی است/);
+  assert.match(fa, /<string name="btn_sign_chair">امضای رئیس جلسه<\/string>/);
+  assert.match(fa, /<string name="btn_unsign">پس‌گرفتن امضای من<\/string>/);
+});

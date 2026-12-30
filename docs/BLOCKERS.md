@@ -106,10 +106,12 @@
    and no trusted timestamp authority. The server stores a name, a role and a server-side time and
    renders them in section ۱۱. Anyone with the workspace token can approve as anyone else — the
    audit trail says who the API *believed*, not who actually signed.
-2. **Web approvals are device-local.** `apps/web` has no participant directory and no companion
-   sync for minutes, so «ثبت تأیید و امضا» writes to `localStorage` only; it produces no audit event.
-   The panel says this on screen. Server-side approval (`POST .../minutes/approval`) is the audited
-   path, and the two are **not** merged yet.
+2. **Two approval paths exist and they are not merged.** The web panel («ثبت تأیید و امضا») writes
+   to `localStorage` only — no server call, therefore **no audit event**; the panel states this on
+   screen. The Android minutes tab instead goes through `POST .../minutes/approval`, so its
+   signatures *are* audited and revision-locked, but that requires a reachable companion. Nobody
+   can sign once on the web and have the paper trail know about it. There is no UI that shows
+   "signed locally, not yet on the server".
 3. **`approved_*` is read-only by construction, not by UI.** The draft PUT schema rejects nothing —
    Fastify's ajv *strips* unknown body keys — so the route re-reads the stored signature block and
    passes it forward. The behaviour is asserted in tests (`a plain draft edit cannot clear a

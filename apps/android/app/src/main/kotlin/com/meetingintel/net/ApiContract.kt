@@ -26,6 +26,7 @@ object ApiContract {
     const val MEETING_ASK = "$API_PREFIX/meetings/{id}/ask"
     const val MEETING_EXPORTS = "$API_PREFIX/meetings/{id}/exports"
     const val MEETING_MINUTES = "$API_PREFIX/meetings/{id}/minutes"
+    const val MEETING_MINUTES_APPROVAL = "$API_PREFIX/meetings/{id}/minutes/approval"
     const val JOB = "$API_PREFIX/jobs/{id}"
     const val JOB_CANCEL = "$API_PREFIX/jobs/{id}/cancel"
     const val JOB_RETRY = "$API_PREFIX/jobs/{id}/retry"

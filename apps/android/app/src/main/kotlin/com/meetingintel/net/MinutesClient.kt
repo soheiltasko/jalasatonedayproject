@@ -44,6 +44,13 @@ class MinutesClient(
         val chair: String get() = document.optString("chair").ifBlank { MISSING }
         val secretary: String get() = document.optString("secretary").ifBlank { MISSING }
         val summary: String get() = document.optString("summary").ifBlank { MISSING }
+
+        /**
+         * Draft revision the phone last saw. Every write sends it back as `expected_revision`, so
+         * a second secretary editing on another device produces a 409 we can show instead of a
+         * silent overwrite.
+         */
+        val revision: Int get() = document.optInt("revision", 0)
         val summaryIsExtractive: Boolean get() = document.optString("summary_source") == "extractive"
 
         /** True when the capture ledger recorded a gap: the operator must see this on the phone. */
@@ -61,6 +68,15 @@ class MinutesClient(
     fun fetch(meetingId: String): Minutes {
         val payload = request("GET", ApiContract.MEETING_MINUTES.replace("{id}", meetingId), null)
         val document = payload.optJSONObject("document") ?: JSONObject()
+        // the draft block holds the revision; copy it onto the document so Minutes.revision reads it
+        payload.optJSONObject("draft")?.let { draft ->
+            document.put("revision", draft.optInt("revision", 0))
+            document.put("draft_present", draft.optJSONArray("present") ?: org.json.JSONArray())
+            document.put("draft_absent", draft.optJSONArray("absent") ?: org.json.JSONArray())
+            document.put("draft_chair", draft.optString("approved_by_chair"))
+            document.put("draft_secretary", draft.optString("approved_by_secretary"))
+            document.put("draft_approved_at", draft.optString("approved_at"))
+        }
         return Minutes(
             templateVersion = payload.optString("template_version")
                 .ifBlank { document.optString("template_version") },
@@ -200,6 +216,54 @@ class MinutesClient(
             if (text.isNotBlank()) out += "${item.optString("no").ifBlank { (out.size + 1).toString() }}. $text"
         }
         return out
+    }
+
+    /**
+     * Result of a write. `conflict` means somebody else saved the minutes first: the caller must
+     * re-read instead of retrying blindly, because a minutes document is an audit record.
+     */
+    data class WriteResult(val ok: Boolean, val conflict: Boolean, val revision: Int, val code: String?)
+
+    /** Section ۲: store the confirmed attendance. `expectedRevision` comes from the last fetch. */
+    fun saveAttendance(meetingId: String, present: List<String>, absent: List<String>, expectedRevision: Int): WriteResult {
+        val body = JSONObject()
+            .put("present", org.json.JSONArray(present))
+            .put("absent", org.json.JSONArray(absent))
+            .put("expected_revision", expectedRevision)
+        return write("PUT", ApiContract.MEETING_MINUTES.replace("{id}", meetingId), body)
+    }
+
+    /**
+     * Section ۱۱: sign, or withdraw a signature. Only the two template roles can sign, and the
+     * server refuses to approve a document whose attendance section is still empty.
+     */
+    fun approve(meetingId: String, role: String, name: String, revoke: Boolean, expectedRevision: Int): WriteResult {
+        val body = JSONObject()
+            .put("actor_role", role)
+            .put("actor_name", name)
+            .put("revoke", revoke)
+            .put("expected_revision", expectedRevision)
+        return write("POST", ApiContract.MEETING_MINUTES_APPROVAL.replace("{id}", meetingId), body)
+    }
+
+    private fun write(method: String, path: String, body: JSONObject): WriteResult {
+        val (status, text) = try {
+            transport(method, "$root$path", body.toString(), token.ifBlank { null })
+        } catch (error: Exception) {
+            return WriteResult(ok = false, conflict = false, revision = -1, code = error.message ?: "network")
+        }
+        if (status in 200..299) {
+            val json = runCatching { JSONObject(text) }.getOrNull() ?: return WriteResult(false, false, -1, "malformed json")
+            val revision = json.optJSONObject("draft")?.optInt("revision", -1) ?: -1
+            return WriteResult(ok = true, conflict = false, revision = revision, code = null)
+        }
+        val code = errorCodeOf(text)
+        return WriteResult(
+            ok = false,
+            conflict = status == HttpURLConnection.HTTP_CONFLICT || code == "REVISION_CONFLICT",
+            revision = -1,
+            code = code ?: "HTTP $status",
+        )
     }
 
     /** Ask the server to render the document; binary formats arrive base64-wrapped. */

@@ -31,4 +31,16 @@
     <string name="minutes_loading">در حال دریافت صورت‌جلسه…</string>
     <string name="minutes_unavailable">صورت‌جلسه در دسترس نیست (داده‌های محلی همچنان ذخیره‌اند)</string>
     <string name="minutes_no_meeting">هنوز جلسه‌ای برای صورت‌جلسه ثبت نشده است</string>
+    <string name="minutes_saved">ذخیره شد</string>
+    <string name="minutes_conflict">نسخهٔ شما قدیمی است — صورت‌جلسه را دوباره بارگذاری کنید</string>
+    <string name="minutes_need_name">برای امضا، نام خود را وارد کنید</string>
+    <string name="minutes_need_meeting">اول صورت‌جلسه را بارگذاری کنید</string>
+    <string name="minutes_present">حاضرین تأییدشده (هر خط یک نفر)</string>
+    <string name="minutes_absent">غایبین (هر خط یک نفر)</string>
+    <string name="minutes_signer">نام امضاکننده</string>
+    <string name="minutes_unsign_unknown">شما امضای ثبت‌شده‌ای ندارید که پس بگیرید</string>
+    <string name="btn_save_attendance">ذخیرهٔ حاضرین و غایبین</string>
+    <string name="btn_sign_chair">امضای رئیس جلسه</string>
+    <string name="btn_sign_secretary">امضای دبیر جلسه</string>
+    <string name="btn_unsign">پس‌گرفتن امضای من</string>
 </resources>

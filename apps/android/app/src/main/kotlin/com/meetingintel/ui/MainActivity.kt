@@ -189,6 +189,24 @@ private fun App() {
 
 private fun Double.round1(): String = "%.1f%%".format(this)
 
+/** Newline-separated textarea input -> trimmed, non-empty list (never an empty name). */
+private fun lineList(value: String): List<String> =
+    value.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+
+/** Read back a draft name list that the client copied off the response's draft block. */
+private fun draftNames(document: org.json.JSONObject, key: String): String {
+    val array = document.optJSONArray(key) ?: return ""
+    val out = StringBuilder()
+    for (i in 0 until array.length()) {
+        val name = array.optString(i)
+        if (name.isNotBlank()) {
+            if (out.isNotEmpty()) out.append('\n')
+            out.append(name)
+        }
+    }
+    return out.toString()
+}
+
 private const val TAB_CAPTURE = "capture"
 private const val TAB_MINUTES = "minutes"
 
@@ -206,11 +224,29 @@ private fun MinutesPanel(companionUrl: String, token: String) {
     val noMeetingText = stringResource(R.string.minutes_no_meeting)
     val unavailableText = stringResource(R.string.minutes_unavailable)
     val gapText = stringResource(R.string.gap_warning)
+    val savedText = stringResource(R.string.minutes_saved)
+    val conflictText = stringResource(R.string.minutes_conflict)
+    val needNameText = stringResource(R.string.minutes_need_name)
+    val needMeetingText = stringResource(R.string.minutes_need_meeting)
+    val presentLabel = stringResource(R.string.minutes_present)
+    val absentLabel = stringResource(R.string.minutes_absent)
+    val signerLabel = stringResource(R.string.minutes_signer)
+    val saveAttendanceLabel = stringResource(R.string.btn_save_attendance)
+    val signChairLabel = stringResource(R.string.btn_sign_chair)
+    val signSecretaryLabel = stringResource(R.string.btn_sign_secretary)
+    val btnUnsignLabel = stringResource(R.string.btn_unsign)
+    val unsignUnknownText = stringResource(R.string.minutes_unsign_unknown)
     var meetingId by remember { mutableStateOf<String?>(null) }
     var headline by remember { mutableStateOf("") }
     var sections by remember { mutableStateOf<List<MinutesClient.Section>>(emptyList()) }
     var message by remember { mutableStateOf(loadingText) }
     var gap by remember { mutableStateOf(false) }
+    var revision by remember { mutableStateOf(0) }
+    var presentText by remember { mutableStateOf("") }
+    var absentText by remember { mutableStateOf("") }
+    var signer by remember { mutableStateOf("") }
+    var signedChair by remember { mutableStateOf("") }
+    var signedSecretary by remember { mutableStateOf("") }
 
     Button(onClick = {
         message = loadingText
@@ -235,11 +271,133 @@ private fun MinutesPanel(companionUrl: String, token: String) {
                     headline = minutes.subject
                     sections = minutes.sections
                     gap = minutes.flagged
+                    revision = minutes.revision
+                    presentText = draftNames(minutes.document, "draft_present")
+                    absentText = draftNames(minutes.document, "draft_absent")
+                    signedChair = minutes.document.optString("draft_chair")
+                    signedSecretary = minutes.document.optString("draft_secretary")
                     message = "${minutes.documentNoFa} · ${minutes.jalaliLong} · ${minutes.duration}"
                 }
             }
         }
     }) { Text(stringResource(R.string.btn_minutes_refresh)) }
+
+    OutlinedTextField(
+        value = presentText,
+        onValueChange = { presentText = it },
+        label = { Text(presentLabel) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = absentText,
+        onValueChange = { absentText = it },
+        label = { Text(absentLabel) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = signer,
+        onValueChange = { signer = it },
+        label = { Text(signerLabel) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = {
+            val id = meetingId
+            val present = lineList(presentText)
+            val absent = lineList(absentText)
+            val current = revision
+            if (id == null) {
+                message = needMeetingText
+            } else {
+                message = loadingText
+                val result = runCatching { MinutesClient(companionUrl, token).saveAttendance(id, present, absent, current) }
+                withContext(Dispatchers.Main) {
+                    val write = result.getOrNull()
+                    message = when {
+                        write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
+                        write.conflict -> conflictText
+                        write.ok -> "$savedText · rev ${write.revision}"
+                        else -> "${write.code ?: "error"}"
+                    }
+                    if (write != null && write.revision >= 0) revision = write.revision
+                }
+            }
+        }) { Text(saveAttendanceLabel) }
+        Button(onClick = {
+            val id = meetingId
+            val name = signer.trim()
+            val current = revision
+            if (id == null) {
+                message = needMeetingText
+            } else if (name.isEmpty()) {
+                message = needNameText
+            } else {
+                message = loadingText
+                val result = runCatching { MinutesClient(companionUrl, token).approve(id, "chair", name, false, current) }
+                withContext(Dispatchers.Main) {
+                    val write = result.getOrNull()
+                    message = when {
+                        write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
+                        write.conflict -> conflictText
+                        write.ok -> "$savedText · rev ${write.revision}"
+                        else -> "${write.code ?: "error"}"
+                    }
+                    if (write != null && write.revision >= 0) revision = write.revision
+                }
+            }
+        }) { Text(signChairLabel) }
+        OutlinedButton(onClick = {
+            val id = meetingId
+            val name = signer.trim()
+            val current = revision
+            if (id == null) {
+                message = needMeetingText
+            } else if (name.isEmpty()) {
+                message = needNameText
+            } else {
+                message = loadingText
+                val result = runCatching { MinutesClient(companionUrl, token).approve(id, "secretary", name, false, current) }
+                withContext(Dispatchers.Main) {
+                    val write = result.getOrNull()
+                    message = when {
+                        write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
+                        write.conflict -> conflictText
+                        write.ok -> "$savedText · rev ${write.revision}"
+                        else -> "${write.code ?: "error"}"
+                    }
+                    if (write != null && write.revision >= 0) revision = write.revision
+                }
+            }
+        }) { Text(signSecretaryLabel) }
+        OutlinedButton(onClick = {
+            val id = meetingId
+            val name = signer.trim()
+            val role = when {
+                name.isNotBlank() && name.equals(signedChair, ignoreCase = true) -> "chair"
+                name.isNotBlank() && name.equals(signedSecretary, ignoreCase = true) -> "secretary"
+                else -> null
+            }
+            val current = revision
+            if (id == null) {
+                message = needMeetingText
+            } else if (role == null) {
+                message = unsignUnknownText
+            } else {
+                message = loadingText
+                val result = runCatching { MinutesClient(companionUrl, token).approve(id, role, name, true, current) }
+                withContext(Dispatchers.Main) {
+                    val write = result.getOrNull()
+                    message = when {
+                        write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
+                        write.conflict -> conflictText
+                        write.ok -> "$savedText · rev ${write.revision}"
+                        else -> "${write.code ?: "error"}"
+                    }
+                    if (write != null && write.revision >= 0) revision = write.revision
+                }
+            }
+        }) { Text(btnUnsignLabel) }
+    }
 
     if (headline.isNotBlank()) {
         Text(headline, style = MaterialTheme.typography.titleMedium)
