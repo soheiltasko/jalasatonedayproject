@@ -37,6 +37,7 @@ import {
   artifactGenerateSchema,
   askSchema,
   exportCreateSchema,
+  minutesApprovalSchema,
   minutesDraftSchema,
 } from '../schemas.js';
 
@@ -372,6 +373,15 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
       secretary: draft?.secretary ?? null,
       location: draft?.location ?? null,
       classification: draft?.classification,
+      // Section ۱۱ only prints a signature that somebody actually gave; the renderer still
+      // falls back to the chair/secretary names for the label and to «ثبت نشده» for the stamp.
+      approval: draft
+        ? {
+            chair_name: draft.approved_by_chair,
+            secretary_name: draft.approved_by_secretary,
+            approved_at: draft.approved_at,
+          }
+        : undefined,
       nextMeetingAt: draft?.next_at ?? null,
       nextMeetingTopic: draft?.next_topic ?? null,
       audio: {
@@ -551,6 +561,9 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
     const meeting = ctx.mustGetMeeting(principal, (request.params as { id: string }).id);
     const body = request.body as Record<string, unknown>;
     const list = (key: string): string[] => (body[key] as string[] | undefined) ?? undefined!;
+    // An unrelated draft edit must never clear a signature, and it must never forge one:
+    // approved_* is copied from the stored draft and the schema rejects it in the request body.
+    const signed = store.minutesDrafts.get(meeting.id) ?? store.emptyDraft(principal, meeting);
     const { draft, conflict } = store.saveMinutesDraft(
       principal,
       meeting,
@@ -565,6 +578,11 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
         risks: list('risks'),
         present: list('present'),
         absent: list('absent'),
+        // An unrelated draft edit must never clear a signature, and it must never forge one:
+        // approved_* is copied from the stored draft, and the schema rejects it in the body.
+        approved_by_chair: signed.approved_by_chair,
+        approved_by_secretary: signed.approved_by_secretary,
+        approved_at: signed.approved_at,
         next_topic: (body.next_topic as string | undefined) ?? null,
         next_at: (body.next_at as string | undefined) ?? null,
       },
@@ -581,6 +599,89 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
     reply.code(200);
     return { draft, document: minutesFor(meeting, false) };
   });
+
+  /**
+   * Section ۱۱ — تأیید و امضای صورت‌جلسه.
+   *
+   * Integrity rules, because a signed minute is the document people later argue from:
+   * - only the two roles the template knows can sign (رئیس جلسه / دبیر);
+   * - a document with no confirmed attendee cannot be approved at all;
+   * - a signature can only be withdrawn by the same person who gave it;
+   * - approving as chair/secretary fills the section-۱ name **only when it was empty**, so a
+   *   signature can never silently rename the person the minutes were written about;
+   * - the act bumps the draft revision and is audited, so the paper trail shows who signed what.
+   */
+  app.post(
+    '/meetings/:id/minutes/approval',
+    { schema: { body: minutesApprovalSchema } },
+    async (request, reply) => {
+      const principal = requirePrincipal(request);
+      const meeting = ctx.mustGetMeeting(principal, (request.params as { id: string }).id);
+      const body = request.body as {
+        actor_role: 'chair' | 'secretary';
+        actor_name: string;
+        at?: string;
+        revoke?: boolean;
+        expected_revision?: number;
+      };
+      const actor = body.actor_name.trim();
+      const existing = store.minutesDrafts.get(meeting.id) ?? store.emptyDraft(principal, meeting);
+      const stamp = body.at ? new Date(body.at) : new Date();
+      if (Number.isNaN(stamp.getTime())) {
+        throw new ApiFailure('VALIDATION_FAILED', 'زمان تأیید معتبر نیست (ISO 8601 expected)');
+      }
+      const key = body.actor_role === 'chair' ? 'approved_by_chair' : 'approved_by_secretary';
+      const previous = existing[key];
+
+      if (body.revoke) {
+        if (!previous) {
+          throw new ApiFailure('STATE_TRANSITION_INVALID', 'این بخش امضای ثبت‌شده‌ای ندارد که پس گرفته شود');
+        }
+        if (previous.toLocaleLowerCase('fa') !== actor.toLocaleLowerCase('fa')) {
+          throw new ApiFailure('VALIDATION_FAILED', 'فقط همان شخصی که امضا کرده می‌تواند آن را پس بگیرد', {
+            details: { role: body.actor_role },
+          });
+        }
+      } else {
+        const roster = minutesFor(meeting, false).roster;
+        if (roster.present.length === 0) {
+          throw new ApiFailure('VALIDATION_FAILED', 'صورت‌جلسه بدون هیچ حاضر تأییدشدنی است؛ ابتدا بخش ۲ را کامل کنید');
+        }
+      }
+
+      const next: Partial<MinutesDraftRecord> = { ...existing };
+      next[key] = body.revoke ? null : actor;
+      const stillSigned = body.actor_role === 'chair' ? null : existing.approved_by_chair;
+      const otherStillSigned = body.actor_role === 'chair' ? existing.approved_by_secretary : null;
+      next.approved_at = body.revoke
+        ? stillSigned ?? otherStillSigned
+          ? existing.approved_at
+          : null
+        : stamp.toISOString();
+      if (!body.revoke) {
+        if (body.actor_role === 'chair' && !existing.chair) next.chair = actor;
+        if (body.actor_role === 'secretary' && !existing.secretary) next.secretary = actor;
+      }
+
+      const { draft, conflict } = store.saveMinutesDraft(principal, meeting, next, body.expected_revision);
+      if (conflict) {
+        throw new ApiFailure('REVISION_CONFLICT', 'نسخهٔ ویرایش‌شدهٔ صورت‌جلسه قدیمی است', {
+          details: { current_revision: draft.revision },
+        });
+      }
+      bus.publish(
+        'meeting.updated',
+        {
+          meeting_id: meeting.id,
+          minutes_revision: draft.revision,
+          minutes_approval: { role: body.actor_role, revoked: body.revoke === true, at: next.approved_at },
+        },
+        meeting.id,
+      );
+      reply.code(200);
+      return { draft, document: minutesFor(meeting, false) };
+    },
+  );
 
   app.post('/meetings/:id/exports', { schema: { body: exportCreateSchema } }, async (request, reply) => {
     const principal = requirePrincipal(request);

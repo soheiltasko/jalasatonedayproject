@@ -1670,6 +1670,95 @@
         }
       }
     },
+    "/v1/meetings/{id}/minutes/approval": {
+      "post": {
+        "tags": [
+          "outputs"
+        ],
+        "summary": "تأیید یا پس‌گرفتن امضای صورت‌جلسه (بخش ۱۱)",
+        "description": "فقط نقش‌های رئیس جلسه و دبیر می‌توانند امضا کنند. صورت‌جلسه‌ای که هیچ حاضر تأییدشده ندارد قابل تأیید نیست؛ پس‌گرفتن امضا فقط توسط همان شخص ممکن است؛ اگر نام رئیس/دبیر در بخش ۱ خالی باشد، امضاکننده به‌عنوان آن نقش پر می‌شود اما هرگز نام موجود را تغییر نمی‌دهد. این کار نسخهٔ پیش‌نویس را افزایش داده و در ممیزی ثبت می‌شود.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MinutesApprovalInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "پیش‌نویس پس از تأیید و سند تازه (بخش ۱۱ امضا را نشان می‌دهد)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "draft": {
+                      "$ref": "#/components/schemas/MinutesDraft"
+                    },
+                    "document": {
+                      "$ref": "#/components/schemas/MinutesDocument"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "خطای استاندارد API",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "خطای استاندارد API",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "خطای استاندارد API",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "خطای استاندارد API",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/exports/{id}": {
       "parameters": [
         {
@@ -2994,6 +3083,41 @@
           }
         }
       },
+      "MinutesApprovalInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actor_role",
+          "actor_name"
+        ],
+        "properties": {
+          "actor_role": {
+            "type": "string",
+            "enum": [
+              "chair",
+              "secretary"
+            ]
+          },
+          "actor_name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "at": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "ISO 8601؛ پیش‌فرض زمان سرور"
+          },
+          "revoke": {
+            "type": "boolean",
+            "description": "پس‌گرفتن امضای همان نقش"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "MinutesDraft": {
         "allOf": [
           {
@@ -3007,6 +3131,30 @@
               },
               "workspace_id": {
                 "type": "string"
+              },
+              "approved_by_chair": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 120,
+                "readOnly": true
+              },
+              "approved_by_secretary": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 120,
+                "readOnly": true
+              },
+              "approved_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40,
+                "readOnly": true
               },
               "revision": {
                 "type": "integer"

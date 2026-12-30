@@ -297,6 +297,10 @@ test('the minutes client renders the server template instead of re-implementing 
   assert.match(client, /"qa"/);
   assert.match(client, /شکاف/);
   assert.match(client, /summary_source/, 'an extractive summary must stay labelled as one');
+  // section ۱۱ is drawn from the server's approval block, never from a local timestamp
+  assert.match(client, /optJSONObject\("approval"\)/);
+  assert.match(client, /"تأیید رئیس جلسه: /);
+  assert.match(client, /"زمان تأیید: /);
   // Offline is an explicit state; binary exports stay base64 as the API sends them.
   assert.match(client, /HTTP_UNAVAILABLE|HTTP_BAD_GATEWAY/);
   assert.match(client, /content_base64/);

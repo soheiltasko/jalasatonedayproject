@@ -310,11 +310,31 @@ export const minutesDraftSchema = {
     summary: { type: ['string', 'null'], maxLength: 4000 },
     present: minutesListField(40),
     absent: minutesListField(40),
+    // NOTE: the section ۱۱ signature block is deliberately absent. A draft PUT replaces the human
+    // fields only; an approval (or its withdrawal) must come through POST .../minutes/approval so
+    // it is validated and audited. Accepting approved_* here would let any form edit forge one.
     agenda: minutesListField(30),
     decisions: minutesListField(50),
     risks: minutesListField(30),
     next_topic: { type: ['string', 'null'], maxLength: 300 },
     next_at: { type: ['string', 'null'], maxLength: 40 },
+    expected_revision: { type: 'integer', minimum: 0 },
+  },
+} as const;
+
+/**
+ * Section ۱۱ of the template: an explicit signature act. Names are mandatory non-blank, so an
+ * approval can never be recorded against an empty field.
+ */
+export const minutesApprovalSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['actor_role', 'actor_name'],
+  properties: {
+    actor_role: { type: 'string', enum: ['chair', 'secretary'] },
+    actor_name: { type: 'string', minLength: 2, maxLength: 120 },
+    at: { type: 'string', maxLength: 40, description: 'ISO timestamp; defaults to server time' },
+    revoke: { type: 'boolean' },
     expected_revision: { type: 'integer', minimum: 0 },
   },
 } as const;

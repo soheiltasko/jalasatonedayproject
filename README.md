@@ -8,7 +8,7 @@ timestamped quote from the transcript.** Nothing leaves the device unless you pa
 companion or explicitly enable a provider.
 
 > **Status / وضعیت:** Phases 0–6 of [`AI-Meeting-Master-Plan.md`](AI-Meeting-Master-Plan.md)
-> are implemented. `npm run build && npm run typecheck && npm test` → **151 tests pass, 0 fail**.
+> are implemented. `npm run build && npm run typecheck && npm test` → **155 tests pass, 0 fail**.
 > Native binaries (Windows installer, Android APK) are **not** built or signed here, and no
 > WER/DER/RTF benchmark was measured — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (what is
 > proven vs. what still needs real devices) and [docs/BLOCKERS.md](docs/BLOCKERS.md).
@@ -24,7 +24,7 @@ companion or explicitly enable a provider.
 ```bash
 npm install                 # همان npm workspaces، بدون ابزار اضافه
 npm run build               # build کل monorepo (exit 0)
-npm test                    # 151 tests: contracts/engine/export/adapters/api/web/desktop/android
+npm test                    # 155 tests: contracts/engine/export/adapters/api/web/desktop/android
 npm run typecheck           # TypeScript strict در همه پکیج‌ها
 ```
 
@@ -40,6 +40,10 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
 - **تب «تاریخ»** در فهرست جلسات، تاریخ شمسی را از همان تقویم مشترک `@meeting-intel/export`
   می‌گیرد (`src/dates.ts`)؛ در نتیجه آنچه در فهرست می‌بینید با آنچه در صورت‌جلسه چاپ می‌شود
   یکی است (`۱۴۰۵/۱۰/۰۹`، عدد فارسی، با fallback به ISO اگر تقویم در مرورگر نبود).
+- **بخش ۱۱ (تأیید و امضا)**: در وب با دکمهٔ «ثبت تأیید و امضا» (نام رئیس/دبیر + مهر زمانی شمسی)
+  و در API با `POST /v1/meetings/{id}/minutes/approval`. بدون هیچ حاضر تأییدشده قابل تأیید نیست،
+  فقط همان امضاکننده می‌تواند پس بگیرد، و `approved_*` از بدنهٔ PUT پذیرفته نمی‌شود تا هیچ ویرایشی
+  نتواند امضا را جعل یا پاک کند.
 - **بخش ۲ (حاضرین و غایبین)** در وب و API قابل ویرایش است: `present` / `absent` در پیش‌نویس
   ذخیره می‌شوند، نام تکراری یک ردیف می‌سازد، نامِ ناشناس به فهرست اضافه می‌شود و اگر کسی در هر دو
   فهرست باشد «غایب» ثبت می‌شود — هیچ شرکت‌کننده‌ای حذف نمی‌شود.
@@ -57,7 +61,7 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
 ```bash
 npm run dev:api             # 127.0.0.1:8787، token = dev-local-token
 open http://127.0.0.1:8787/console   # کنسول عملیاتی فارسی
-npm run openapi             # بازتولید docs/openapi.json + services/api/openapi.json (۳۷ path / ۴۴ operation)
+npm run openapi             # بازتولید docs/openapi.json + services/api/openapi.json (۳۸ path / ۴۵ operation)
 ```
 API فقط روی loopback bind می‌شود مگر `MI_ALLOW_REMOTE=1`. جدول کامل متغیرها:
 [docs/API.md](docs/API.md).
@@ -113,7 +117,7 @@ packages/design-tokens     90        light/dark tokens, Persian typography, RTL
 apps/web                 1663       React 18 + Vite, 8 screens, IndexedDB + MediaRecorder
 apps/desktop             5329       Tauri 2 + Rust: WASAPI capture, durable queue, SQLite, whisper
 apps/android             2888       Kotlin/Compose: FGS recorder, AudioPlaybackCapture, Room
-services/api             5937       Fastify companion: 36 paths, SSE, jobs, exports, OpenAPI 3.1
+services/api             5937       Fastify companion: 38 paths, SSE, jobs, exports, minutes draft + approval, OpenAPI 3.1
 docs/                             PLAN · ARCHITECTURE · API · THREAT-MODEL · TEST-MATRIX · BLOCKERS
                                       · ACCEPTANCE · DEPLOYMENT · MODELS · BACKUP-RESTORE
                                       · BUILD-DESKTOP · BUILD-ANDROID · adr/0001…0004
@@ -139,13 +143,13 @@ docs/                             PLAN · ARCHITECTURE · API · THREAT-MODEL ·
 ## 5. Testing
 
 ```bash
-npm test                # 141 tests (37 packages + 24 api + 19 web + 26 desktop + 19 android + 16 CI)
+npm test                # 155 tests (37 packages + 28 api + 26 web + 26 desktop + 22 android + 16 CI)
 npm run test:ci         # repo-level tests validating .github/workflows/ci.yml
 npm run check:native    # structural lint of 12 Rust + 16 Kotlin files
 npm run models:report   # model/license gate: which models may actually install
 npm audit               # 0 vulnerabilities (dev + prod)
 # On machines with the right toolchain:
-npm run rust:test -w @meeting-intel/desktop      # 44 Rust tests
+npm run rust:test -w @meeting-intel/desktop      # 45 Rust tests
 cd apps/android && ./gradlew :app:testDebugUnitTest   # 21 Kotlin tests
 ```
 Coverage of the acceptance criteria: [docs/TEST-MATRIX.md](docs/TEST-MATRIX.md).

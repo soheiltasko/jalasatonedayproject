@@ -100,6 +100,24 @@
    as onboarding material. They are not speech-recognition evidence and are excluded from
    every WER/CER statement.
 
+## 22. Minutes approval (section ۱۱) — limits of what was proven (added 2026-12-30)
+
+1. **An approval is not a legal signature.** There is no cryptographic signature, no certificate
+   and no trusted timestamp authority. The server stores a name, a role and a server-side time and
+   renders them in section ۱۱. Anyone with the workspace token can approve as anyone else — the
+   audit trail says who the API *believed*, not who actually signed.
+2. **Web approvals are device-local.** `apps/web` has no participant directory and no companion
+   sync for minutes, so «ثبت تأیید و امضا» writes to `localStorage` only; it produces no audit event.
+   The panel says this on screen. Server-side approval (`POST .../minutes/approval`) is the audited
+   path, and the two are **not** merged yet.
+3. **`approved_*` is read-only by construction, not by UI.** The draft PUT schema rejects nothing —
+   Fastify's ajv *strips* unknown body keys — so the route re-reads the stored signature block and
+   passes it forward. The behaviour is asserted in tests (`a plain draft edit cannot clear a
+   signature`, `approved_* in the body is ignored, never applied`), but it depends on that ajv
+   default; changing the validator config must keep these two tests green.
+4. **No notification of a pending signature**, no approval queue, no reminder before the next
+   meeting, and no way to see "who has not signed yet" across a workspace.
+
 ## 21. Minutes-draft / Jalali-UI / Android-minutes pass — still unverified (added 2026-12-30)
 
 1. **The Android minutes screen is compile-proved only on a runner, never on a handset.**

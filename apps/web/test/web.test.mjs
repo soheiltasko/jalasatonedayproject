@@ -324,3 +324,17 @@ test('section ۲ (attendance) is filled from the draft, not left empty', () => {
   assert.ok(minutes.includes('بخش ۲ (حاضرین و غایبین) هنوز خالی است'), 'an empty roster has to be announced');
   assert.match(css, /\.field-grid/);
 });
+
+test('section ۱۱ cannot be approved by accident and cannot be forged', () => {
+  // the web keeps the same rule the API enforces: no confirmed attendee, no signature
+  assert.ok(minutes.includes('تا وقتی بخش ۲ هیچ حاضر تأییدشده‌ای ندارد، صورت‌جلسه قابل تأیید نیست.'));
+  assert.match(minutes, /document_\.roster\.present\.length === 0/);
+  assert.ok(minutes.includes('برای تأیید، نام هر دو امضاکننده (رئیس جلسه و دبیر) لازم است.'));
+  assert.match(minutes, /approval: \{ chair: chairName, secretary: secretaryName, at: new Date\(\)\.toISOString\(\) \}/);
+  assert.match(minutes, /delete next\.approval;/, 'withdrawal clears the whole block');
+  // an approval is shown as a Jalali stamp through the shared calendar, not a raw ISO string
+  assert.match(minutes, /jalaliLabel\(draft\.approval\.at, timezone\)\.long/);
+  assert.ok(minutes.includes('تأیید فقط در همین دستگاه ذخیره می‌شود'), 'storage honesty is stated to the user');
+  assert.match(store, /approval\?: \{ chair\?: string; secretary\?: string; at\?: string \}/);
+  assert.match(css, /\.sign-controls/);
+});

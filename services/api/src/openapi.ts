@@ -372,6 +372,39 @@ export const OPENAPI_SPEC = {
         },
       },
     },
+    '/v1/meetings/{id}/minutes/approval': {
+      post: {
+        tags: ['outputs'],
+        summary: 'تأیید یا پس‌گرفتن امضای صورت‌جلسه (بخش ۱۱)',
+        description:
+          'فقط نقش‌های رئیس جلسه و دبیر می‌توانند امضا کنند. صورت‌جلسه‌ای که هیچ حاضر تأییدشده ندارد ' +
+          'قابل تأیید نیست؛ پس‌گرفتن امضا فقط توسط همان شخص ممکن است؛ اگر نام رئیس/دبیر در بخش ۱ خالی باشد، ' +
+          'امضاکننده به‌عنوان آن نقش پر می‌شود اما هرگز نام موجود را تغییر نمی‌دهد. ' +
+          'این کار نسخهٔ پیش‌نویس را افزایش داده و در ممیزی ثبت می‌شود.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: ref('MinutesApprovalInput') } },
+        },
+        responses: {
+          '200': {
+            description: 'پیش‌نویس پس از تأیید و سند تازه (بخش ۱۱ امضا را نشان می‌دهد)',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { draft: ref('MinutesDraft'), document: ref('MinutesDocument') },
+                },
+              },
+            },
+          },
+          '400': errorResponse,
+          '401': errorResponse,
+          '409': errorResponse,
+          '422': errorResponse,
+        },
+      },
+    },
     '/v1/exports/{id}': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
       get: {
@@ -791,6 +824,18 @@ export const OPENAPI_SPEC = {
           expected_revision: { type: 'integer', minimum: 0, description: 'برای جلوگیری از بازنویسی نسخهٔ قدیمی' },
         },
       },
+      MinutesApprovalInput: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['actor_role', 'actor_name'],
+        properties: {
+          actor_role: { type: 'string', enum: ['chair', 'secretary'] },
+          actor_name: { type: 'string', minLength: 2, maxLength: 120 },
+          at: { type: 'string', maxLength: 40, description: 'ISO 8601؛ پیش‌فرض زمان سرور' },
+          revoke: { type: 'boolean', description: 'پس‌گرفتن امضای همان نقش' },
+          expected_revision: { type: 'integer', minimum: 0 },
+        },
+      },
       MinutesDraft: {
         allOf: [
           { $ref: '#/components/schemas/MinutesDraftInput' },
@@ -799,6 +844,12 @@ export const OPENAPI_SPEC = {
             properties: {
               meeting_id: { type: 'string' },
               workspace_id: { type: 'string' },
+              // read-only: written only by POST /v1/meetings/{id}/minutes/approval. A draft PUT
+              // strips these keys (Fastify's ajv removes additional properties), so an edit can
+              // neither forge nor clear a signature.
+              approved_by_chair: { type: ['string', 'null'], maxLength: 120, readOnly: true },
+              approved_by_secretary: { type: ['string', 'null'], maxLength: 120, readOnly: true },
+              approved_at: { type: ['string', 'null'], maxLength: 40, readOnly: true },
               revision: { type: 'integer' },
               updated_at: { type: 'string' },
               updated_by: { type: 'string' },

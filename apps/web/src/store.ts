@@ -61,6 +61,12 @@ export interface MinutesDraft {
    */
   present?: string[];
   absent?: string[];
+  /**
+   * Section ۱۱ (تأیید و امضا). Written only by an explicit approval action in the panel, and
+   * cleared only by an explicit withdrawal — the same rule the API enforces, where the draft body
+   * cannot carry these fields at all.
+   */
+  approval?: { chair?: string; secretary?: string; at?: string };
   nextTopic?: string;
   nextAt?: string;
 }

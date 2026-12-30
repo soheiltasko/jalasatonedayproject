@@ -1199,6 +1199,136 @@ test('the attendance lists in the draft correct section 2 without deleting anyon
   assert.equal(cleared.json().document.roster.present.length, 0);
 });
 
+test('section ۱۱ only prints a signature that was actually given', async () => {
+  const built = await makeApp();
+  const seeded = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: { title: 'تأیید صورت‌جلسهٔ پیمان' },
+  });
+  const meeting = seeded.json().meeting;
+  const approvalUrl = `/v1/meetings/${meeting.id}/minutes/approval`;
+  const minutesUrl = `/v1/meetings/${meeting.id}/minutes`;
+
+  // nothing is signed yet
+  const before = await built.app.inject({ method: 'GET', url: minutesUrl, headers: AUTH });
+  assert.equal(before.json().document.approval.chair_name, 'ثبت نشده');
+  assert.match(before.json().document.approval.approved_at, /ثبت نشده/);
+
+  // an empty room cannot be approved
+  const tooEarly = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'chair', actor_name: 'سارا احمدی' },
+  });
+  assert.equal(tooEarly.statusCode, 400, tooEarly.body);
+  assert.equal(tooEarly.json().error.code, 'VALIDATION_FAILED');
+  assert.match(tooEarly.json().error.message, /بخش ۲/);
+
+  const withRoster = await built.app.inject({
+    method: 'PUT',
+    url: minutesUrl,
+    headers: AUTH,
+    payload: { present: ['سارا احمدی', 'امیر رضایی'], expected_revision: 0 },
+  });
+  assert.equal(withRoster.statusCode, 200, withRoster.body);
+
+  const signed = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'chair', actor_name: ' سارا احمدی ', at: '2026-03-22T05:00:00.000Z', expected_revision: 1 },
+  });
+  assert.equal(signed.statusCode, 200, signed.body);
+  assert.equal(signed.json().draft.approved_by_chair, 'سارا احمدی', 'the signature name is trimmed');
+  assert.equal(signed.json().draft.chair, 'سارا احمدی', 'an empty section ۱ chair is filled by the signer');
+  assert.equal(signed.json().document.approval.chair_name, 'سارا احمدی');
+  assert.match(
+    signed.json().document.approval.approved_at,
+    /[\u06f0-\u06f9]{4}\/[\u06f0-\u06f9]{2}\/[\u06f0-\u06f9]{2}/,
+    'the signature stamp prints as a Jalali date in Persian digits',
+  );
+  assert.equal(signed.json().document.approval.secretary_name, 'ثبت نشده', 'the other signature is still missing');
+
+  const stale = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'secretary', actor_name: 'نرگس کریمی', expected_revision: 1 },
+  });
+  assert.equal(stale.statusCode, 409, 'signing is a revisioned write');
+  assert.equal(stale.json().error.code, 'REVISION_CONFLICT');
+
+  const wrongHand = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'chair', actor_name: 'یک نفر دیگر', revoke: true, expected_revision: 2 },
+  });
+  assert.equal(wrongHand.statusCode, 400, 'only the signer can withdraw that signature');
+
+  const revoked = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'chair', actor_name: 'سارا احمدی', revoke: true, expected_revision: 2 },
+  });
+  assert.equal(revoked.statusCode, 200, revoked.body);
+  assert.equal(revoked.json().draft.approved_by_chair, null);
+  assert.equal(revoked.json().draft.approved_at, null, 'no signature left means no stamp');
+  assert.match(revoked.json().document.approval.approved_at, /ثبت نشده/);
+  // the chair name the signature filled stays: revoking an approval is not an identity rewrite
+  assert.equal(revoked.json().draft.chair, 'سارا احمدی');
+
+  // a draft edit must not silently remove the signature the chair already gave
+  const resigned = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'chair', actor_name: 'سارا احمدی', at: '2026-03-22T06:00:00.000Z', expected_revision: 3 },
+  });
+  assert.equal(resigned.statusCode, 200, resigned.body);
+  const edited = await built.app.inject({
+    method: 'PUT',
+    url: minutesUrl,
+    headers: AUTH,
+    payload: { chair: 'سارا احمدی', present: ['سارا احمدی', 'امیر رضایی'], expected_revision: 4 },
+  });
+  assert.equal(edited.statusCode, 200, edited.body);
+  assert.equal(edited.json().draft.approved_by_chair, 'سارا احمدی', 'a plain draft edit cannot clear a signature');
+  assert.equal(edited.json().document.approval.chair_name, 'سارا احمدی');
+  const forged = await built.app.inject({
+    method: 'PUT',
+    url: minutesUrl,
+    headers: AUTH,
+    payload: {
+      chair: 'سارا احمدی',
+      present: ['سارا احمدی'],
+      approved_by_chair: 'someone else',
+      approved_at: '2020-01-01T00:00:00.000Z',
+      expected_revision: 5,
+    },
+  });
+  // Fastify's ajv strips unknown body keys, so a draft PUT cannot forge a signature either way
+  assert.equal(forged.statusCode, 200, forged.body);
+  assert.equal(
+    forged.json().draft.approved_by_chair,
+    'سارا احمدی',
+    'approved_* in the body is ignored, never applied',
+  );
+  assert.notEqual(forged.json().draft.approved_at, '2020-01-01T00:00:00.000Z');
+
+  const badRole = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'observer', actor_name: 'مهمان' },
+  });
+  assert.equal(badRole.statusCode, 400, 'only chair/secretary may sign');
+});
+
 test('the minutes draft round-trips and refuses stale writes', async () => {
   const built = await makeApp();
   const seeded = await built.app.inject({

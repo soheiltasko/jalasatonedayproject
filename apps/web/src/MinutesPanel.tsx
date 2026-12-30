@@ -13,6 +13,7 @@ import {
   PencilLine,
 } from 'lucide-react';
 import type { MeetingRecord, MinutesDraft } from './store.js';
+import { jalaliLabel } from './dates.js';
 import {
   buildMinutesDocument,
   exportMinutesBundleZip,
@@ -135,6 +136,9 @@ export function MinutesPanel({
 }) {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
+  // seeded from an existing signature so reopening the form never loses who signed
+  const [signChair, setSignChair] = useState(draft.approval?.chair ?? '');
+  const [signSecretary, setSignSecretary] = useState(draft.approval?.secretary ?? '');
 
   const document_ = useMemo((): MinutesDocument => {
     const coverage = computeCoverageSummary(record.coverageSpans, record.meeting.duration_ms ?? 0);
@@ -157,6 +161,13 @@ export function MinutesPanel({
       secretary: draft.secretary,
       location: draft.location,
       classification: draft.classification ?? 'داخلی',
+      approval: draft.approval
+        ? {
+            chair_name: draft.approval.chair ?? null,
+            secretary_name: draft.approval.secretary ?? null,
+            approved_at: draft.approval.at ?? null,
+          }
+        : undefined,
       nextMeetingAt: draft.nextAt,
       nextMeetingTopic: draft.nextTopic,
       audio: {
@@ -539,12 +550,94 @@ export function MinutesPanel({
       )}
 
       <section className="card minutes-section">
-        <h4>تأیید و امضا</h4>
+        <h4>
+          <CheckCircle2 size={14} /> تأیید و امضا
+        </h4>
         <div className="minutes-sign">
           <div>رئیس جلسه: {document_.approval.chair_name}</div>
           <div>دبیر جلسه: {document_.approval.secretary_name}</div>
           <div>تاریخ تأیید: {document_.approval.approved_at}</div>
         </div>
+        {editing && (
+          <div className="sign-controls">
+            <div className="field-grid">
+              <div>
+                <label className="field-label" htmlFor="minutes-sign-chair">
+                  نام امضاکننده به‌عنوان رئیس جلسه
+                </label>
+                <input
+                  id="minutes-sign-chair"
+                  className="input"
+                  value={signChair}
+                  onChange={(event) => setSignChair(event.target.value)}
+                  placeholder="مثلاً: سارا احمدی"
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="minutes-sign-secretary">
+                  نام امضاکننده به‌عنوان دبیر جلسه
+                </label>
+                <input
+                  id="minutes-sign-secretary"
+                  className="input"
+                  value={signSecretary}
+                  onChange={(event) => setSignSecretary(event.target.value)}
+                  placeholder="مثلاً: نرگس کریمی"
+                />
+              </div>
+            </div>
+            {document_.roster.present.length === 0 ? (
+              <p className="field-hint">
+                تا وقتی بخش ۲ هیچ حاضر تأییدشده‌ای ندارد، صورت‌جلسه قابل تأیید نیست.
+              </p>
+            ) : (
+              <div className="welcome-actions">
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const chairName = signChair.trim();
+                    const secretaryName = signSecretary.trim();
+                    if (!chairName || !secretaryName) {
+                      setNotice('برای تأیید، نام هر دو امضاکننده (رئیس جلسه و دبیر) لازم است.');
+                      return;
+                    }
+                    setNotice('');
+                    onDraftChange({
+                      ...draft,
+                      approval: { chair: chairName, secretary: secretaryName, at: new Date().toISOString() },
+                    });
+                  }}
+                >
+                  <CheckCircle2 size={15} /> ثبت تأیید و امضا
+                </button>
+                {draft.approval?.at && (
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      const next = { ...draft };
+                      delete next.approval;
+                      setNotice('');
+                      onDraftChange(next);
+                    }}
+                  >
+                    لغو تأیید
+                  </button>
+                )}
+              </div>
+            )}
+            {draft.approval?.at && (
+              <p className="field-hint">
+                مهر زمانی: {jalaliLabel(draft.approval.at, timezone).long} ·{' '}
+                <span className="ltr">{jalaliLabel(draft.approval.at, timezone).time}</span>
+              </p>
+            )}
+            <p className="field-hint">
+              تأیید فقط در همین دستگاه ذخیره می‌شود؛ با سرویس همراه، از
+              <span className="ltr"> POST /v1/meetings/{'{id}'}/minutes/approval</span> استفاده می‌شود تا
+              در ممیزی ثبت گردد.
+            </p>
+          </div>
+        )}
         <p className="minutes-hint">{document_.footnotes.join(' ')}</p>
       </section>
 

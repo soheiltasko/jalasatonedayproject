@@ -184,6 +184,15 @@
 | Web minutes/audio | 7 tests: PWA manifest/icons, SW bypass rules, index.html metadata, panel export paths, extractive label, audio setup persistence, no untranslated/CJK copy | real device meter test with a loudspeaker; browser print preview |
 | Brand | desktop/android tests assert committed artwork and that the placeholder generator cannot overwrite it | visual check on a Windows taskbar + Android launcher |
 
+## Guards added from the approval (section ۱۱) pass
+
+| area | automated | manual / open |
+|---|---|---|
+| Approval rules | api test (suite 28): unsigned document prints «ثبت نشده»; approval refused with zero confirmed attendees; signature name trimmed; stamp prints as a Jalali date in Persian digits; stale `expected_revision` → `409`; withdrawal by another person → `400`; revoke clears name **and** stamp when nothing remains; a plain draft PUT cannot clear or forge `approved_*` | a real two-person sign-off ceremony |
+| Identity safety | approving as chair fills section ۱ **only when empty**; revoking does not rename anyone | — |
+| Web | panel cannot offer «ثبت تأیید» while section ۲ is empty, requires both names, prints the Jalali stamp through `jalaliLabel`, and tells the user the signature is device-local | browser manual pass |
+| Android | contract test asserts section ۱۱ lines come from `document.approval` (no local clock, no invented date) | — |
+
 ## Guards added from the attendance (section ۲) pass
 
 | area | automated | manual / open |

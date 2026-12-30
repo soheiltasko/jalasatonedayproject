@@ -101,6 +101,13 @@ export interface MinutesDraftRecord {
   /** Section ۲: names the secretary confirmed present / absent, overriding attendance guesses. */
   present: string[];
   absent: string[];
+  /**
+   * Section ۱۱ (تأیید و امضا). A name here is a claim that this person approved the document;
+   * it is only ever written by an explicit approval call and cleared by an explicit revoke.
+   */
+  approved_by_chair: string | null;
+  approved_by_secretary: string | null;
+  approved_at: string | null;
   next_topic: string | null;
   next_at: string | null;
   revision: number;
@@ -791,6 +798,9 @@ export class MemoryStore {
       risks: draft.risks ?? [],
       present: cleanNames(draft.present),
       absent: cleanNames(draft.absent),
+      approved_by_chair: (draft.approved_by_chair ?? null)?.trim() || null,
+      approved_by_secretary: (draft.approved_by_secretary ?? null)?.trim() || null,
+      approved_at: draft.approved_at ?? null,
       next_topic: draft.next_topic ?? null,
       next_at: draft.next_at ?? null,
       revision: (existing?.revision ?? 0) + 1,
@@ -820,6 +830,9 @@ export class MemoryStore {
       risks: [],
       present: [],
       absent: [],
+      approved_by_chair: null,
+      approved_by_secretary: null,
+      approved_at: null,
       next_topic: null,
       next_at: null,
       revision: 0,
