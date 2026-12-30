@@ -200,16 +200,17 @@ private const val TAB_MINUTES = "minutes"
 @androidx.compose.runtime.Composable
 private fun MinutesPanel(companionUrl: String, token: String) {
     val context = LocalContext.current
-    var meetingId by remember { mutableStateOf<String?>(null) }
-    var headline by remember { mutableStateOf("") }
-    var sections by remember { mutableStateOf<List<MinutesClient.Section>>(emptyList()) }
-    var message by remember { mutableStateOf(stringResource(R.string.minutes_loading)) }
-    var gap by remember { mutableStateOf(false) }
-
+    // stringResource() must be called in the composable body, never inside remember { } or a
+    // coroutine; kotlinc rejects both and CI proved it (run 52644301768).
     val loadingText = stringResource(R.string.minutes_loading)
     val noMeetingText = stringResource(R.string.minutes_no_meeting)
     val unavailableText = stringResource(R.string.minutes_unavailable)
     val gapText = stringResource(R.string.gap_warning)
+    var meetingId by remember { mutableStateOf<String?>(null) }
+    var headline by remember { mutableStateOf("") }
+    var sections by remember { mutableStateOf<List<MinutesClient.Section>>(emptyList()) }
+    var message by remember { mutableStateOf(loadingText) }
+    var gap by remember { mutableStateOf(false) }
 
     Button(onClick = {
         message = loadingText

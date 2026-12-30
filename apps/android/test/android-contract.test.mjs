@@ -312,25 +312,32 @@ test('the android minutes tab is Persian-first and shares the recorder strings',
   assert.match(ui, /minutes\.sections/, 'sections are drawn from the response');
   assert.match(ui, /minutes\.flagged/, 'a capture gap has to be visible on the phone');
   assert.match(ui, /meetings\(\)\.latestId\(\)/);
-  // Composable APIs must not be called from a coroutine body: brace-match every launch { ... }
-  // block and assert stringResource() is never invoked inside one (a common Compose compile error).
-  const blocks = [];
-  for (const match of ui.matchAll(/\blaunch \{/g)) {
-    let depth = 1;
-    let i = match.index + match[0].length;
-    while (i < ui.length && depth > 0) {
-      if (ui[i] === '{') depth += 1;
-      if (ui[i] === '}') depth -= 1;
-      i += 1;
+  // Composable APIs must not be called from a non-composable lambda. kotlinc proved this on
+  // run 52644301768: `remember { mutableStateOf(stringResource(...)) }` fails compile with
+  // "@Composable invocations can only happen from the context of a @Composable function".
+  // Brace-match every remember { / launch { block and reject composable calls inside them.
+  const balanced = (src, openIdx) => {
+    let depth = 0;
+    for (let i = openIdx; i < src.length; i += 1) {
+      if (src[i] === '{') depth += 1;
+      else if (src[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return src.slice(openIdx, i + 1);
+      }
     }
-    blocks.push(ui.slice(match.index, i));
+    return src.slice(openIdx);
+  };
+  const offenders = [];
+  for (const match of ui.matchAll(/\b(remember|launch)\s*\{/g)) {
+    const body = balanced(ui, ui.indexOf('{', match.index));
+    if (/stringResource\s*\(/.test(body)) offenders.push(`remember/launch -> stringResource: ${body.slice(0, 70)}`);
+    if (/\bText\s*\(/.test(body)) offenders.push(`remember/launch -> Text(): ${body.slice(0, 70)}`);
   }
-  assert.ok(blocks.length >= 2, 'expected the sync and minutes coroutine blocks');
-  for (const block of blocks) {
-    assert.ok(block.length > 20);
-    assert.doesNotMatch(block, /stringResource\(/, 'stringResource() called inside a coroutine');
-    assert.doesNotMatch(block, /\bText\(/, 'no composable calls inside a coroutine body');
-  }
+  assert.deepEqual(offenders, [], offenders.join(' || '));
+  // kotlinc proved (run 52644301768) that stringResource() inside remember { } is an error, so the
+  // minutes strings must be hoisted into the composable body and reused by the coroutine.
+  assert.match(ui, /val loadingText = stringResource\(R\.string\.minutes_loading\)/);
+  assert.match(ui, /mutableStateOf\(loadingText\)/, 'the hoisted string feeds the state');
   const fa = read('app/src/main/res/values/strings.xml');
   for (const key of ['tab_minutes', 'btn_minutes_refresh', 'minutes_loading', 'minutes_unavailable', 'minutes_no_meeting']) {
     assert.ok(fa.includes(`name="${key}"`), `missing FA string ${key}`);
