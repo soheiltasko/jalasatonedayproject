@@ -8,7 +8,7 @@ timestamped quote from the transcript.** Nothing leaves the device unless you pa
 companion or explicitly enable a provider.
 
 > **Status / وضعیت:** Phases 0–6 of [`AI-Meeting-Master-Plan.md`](AI-Meeting-Master-Plan.md)
-> are implemented. `npm run build && npm run typecheck && npm test` → **157 tests pass, 0 fail**.
+> are implemented. `npm run build && npm run typecheck && npm test` → **159 tests pass, 0 fail**.
 > Native binaries (Windows installer, Android APK) are **not** built or signed here, and no
 > WER/DER/RTF benchmark was measured — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (what is
 > proven vs. what still needs real devices) and [docs/BLOCKERS.md](docs/BLOCKERS.md).
@@ -24,7 +24,7 @@ companion or explicitly enable a provider.
 ```bash
 npm install                 # همان npm workspaces، بدون ابزار اضافه
 npm run build               # build کل monorepo (exit 0)
-npm test                    # 157 tests: contracts/engine/export/adapters/api/web/desktop/android
+npm test                    # 159 tests: contracts/engine/export/adapters/api/web/desktop/android
 npm run typecheck           # TypeScript strict در همه پکیج‌ها
 ```
 
@@ -54,6 +54,10 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
 - **اندروید** همین کار را از راه API می‌کند: زبانهٔ «صورت‌جلسه» حاضرین/غایبین را ذخیره می‌کند
   (`PUT`) و امضا یا پس‌گرفتن امضا می‌زند (`POST /v1/meetings/{id}/minutes/approval`)؛ پیام
   «نسخهٔ شما قدیمی است» از پیام قطعی اتصال جداست و هیچ نوشتنی محلی شبیه‌سازی نمی‌شود.
+- **کنسول عملیاتی** (`/console`) یک پنل صورت‌جلسه دارد: انتخاب جلسه، نمایش شمارهٔ سند/تاریخ
+  شمسی/مدت/وضعیت حضور/امضاها/هشدارهای کیفیت، ویرایش حاضرین و غایبین، امضا و پس‌گرفتن.
+  تضاد نسخه (۴۰۹) پیام «نسخهٔ شما قدیمی است + نسخهٔ فعلی» می‌دهد و دوباره می‌خواند؛ قطعی سرویس
+  پیام دیگری می‌دهد. مقادیر با `textContent` نوشته می‌شوند (بدون `innerHTML`).
 - **PWA**: نصب‌پذیر، آفلاین‌شونده، با نوار وضعیت «آفلاین» و «به‌روزرسانی آماده است»؛
   service worker هرگز به `/v1` دست نمی‌زند.
 - **پرسش از AI** فقط روی بخش‌های مرتبط با سوال اجرا می‌شود (context pack) و پاسخ با شاهد
@@ -63,7 +67,7 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
 ### ۱.۲ سرویس همراه (API) — اختیاری
 ```bash
 npm run dev:api             # 127.0.0.1:8787، token = dev-local-token
-open http://127.0.0.1:8787/console   # کنسول عملیاتی فارسی
+open http://127.0.0.1:8787/console   # کنسول عملیاتی فارسی (پنل صورت‌جلسه: حاضرین، امضا، ۴۰۹)
 npm run openapi             # بازتولید docs/openapi.json + services/api/openapi.json (۳۸ path / ۴۵ operation)
 ```
 API فقط روی loopback bind می‌شود مگر `MI_ALLOW_REMOTE=1`. جدول کامل متغیرها:
@@ -146,7 +150,7 @@ docs/                             PLAN · ARCHITECTURE · API · THREAT-MODEL ·
 ## 5. Testing
 
 ```bash
-npm test                # 157 tests (37 packages + 28 api + 26 web + 26 desktop + 24 android + 16 CI)
+npm test                # 159 tests (37 packages + 30 api + 26 web + 26 desktop + 24 android + 16 CI)
 npm run test:ci         # repo-level tests validating .github/workflows/ci.yml
 npm run check:native    # structural lint of 12 Rust + 16 Kotlin files
 npm run models:report   # model/license gate: which models may actually install

@@ -184,6 +184,16 @@
 | Web minutes/audio | 7 tests: PWA manifest/icons, SW bypass rules, index.html metadata, panel export paths, extractive label, audio setup persistence, no untranslated/CJK copy | real device meter test with a loudspeaker; browser print preview |
 | Brand | desktop/android tests assert committed artwork and that the placeholder generator cannot overwrite it | visual check on a Windows taskbar + Android launcher |
 
+## Guards added from the operator console (minutes panel)
+
+| area | automated | manual / open |
+|---|---|---|
+| Console script | api test (suite 30): `GET /` returns the Persian RTL console and its inline `<script>` is compiled with `node:vm` — a broken string escape inside the template literal fails the suite instead of silently breaking the browser (this exact bug was found and fixed this way) | a real browser click-through |
+| XSS policy | `innerHTML` must not appear in the console script; names/dates are rendered with `textContent` | — |
+| Contract honesty | every path the panel calls (`/minutes`, `/minutes/approval`) and every row of the endpoint table must exist in `OPENAPI_SPEC`, including the PUT/post verbs | — |
+| Payload honesty | a second api test sends the **literal bodies** the console builds (`{present, absent, expected_revision}`, `{actor_role, actor_name, expected_revision}`, `revoke: true`) and asserts 200 / 409 / `details.current_revision` | — |
+| UX states | conflict text is distinct from the offline text in the source, and a stale write triggers a reload | no automated browser run (no DOM harness in this repo) |
+
 ## Guards added from the Android write path (attendance + signature on the phone)
 
 | area | automated | manual / open |

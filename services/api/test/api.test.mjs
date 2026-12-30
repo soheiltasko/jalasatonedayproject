@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import vm from 'node:vm';
 import { buildApp } from '../dist/app.js';
 import { MemoryStore } from '../dist/store.js';
 import { OPENAPI_SPEC } from '../dist/openapi.js';
@@ -1327,6 +1328,106 @@ test('section ۱۱ only prints a signature that was actually given', async () =>
     payload: { actor_role: 'observer', actor_name: 'مهمان' },
   });
   assert.equal(badRole.statusCode, 400, 'only chair/secretary may sign');
+});
+
+test('the operator console ships a working minutes panel (and its script is valid JS)', async () => {
+  const built = await makeApp();
+  const res = await built.app.inject({ method: 'GET', url: '/' });
+  assert.equal(res.statusCode, 200, 'the console is served at /');
+  const html = res.body;
+  assert.match(html, /<html lang="fa" dir="rtl">/, 'the console is Persian RTL');
+  assert.ok(html.includes('صورت‌جلسهٔ استاندارد'), 'the minutes card exists');
+  for (const label of [
+    'حاضرین تأییدشده (هر خط یک نفر)',
+    'غایبین (هر خط یک نفر)',
+    'نام امضاکننده',
+    'ذخیرهٔ حاضرین و غایبین',
+    'امضای رئیس جلسه',
+    'امضای دبیر جلسه',
+    'پس‌گرفتن امضای من',
+  ]) {
+    assert.ok(html.includes(label), `missing console label: ${label}`);
+  }
+
+  // The inline script is inside a JS template literal, so a single un-escaped \n silently produces
+  // broken browser JS. Compile it here instead of discovering it in the browser console.
+  const script = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(script, 'inline script expected');
+  assert.doesNotThrow(() => new vm.Script(script[1]), 'console script must parse');
+  assert.ok(!/innerHTML\s*=/.test(script[1]), 'no innerHTML: names are rendered with textContent');
+  assert.ok((script[1].match(/textContent/g) || []).length >= 6, 'values go through textContent');
+
+  // the panel must call endpoints that actually exist in the contract
+  assert.match(script[1], /'\/minutes\/approval'/);
+  assert.ok(OPENAPI_SPEC.paths['/v1/meetings/{id}/minutes'], 'minutes path in the contract');
+  assert.ok(OPENAPI_SPEC.paths['/v1/meetings/{id}/minutes/approval'], 'approval path in the contract');
+  assert.ok(OPENAPI_SPEC.paths['/v1/meetings/{id}/minutes'].put, 'PUT is documented');
+  assert.ok(OPENAPI_SPEC.paths['/v1/meetings/{id}/minutes/approval'].post, 'approval POST is documented');
+  // a revision conflict must look different from a dead companion, in the UI as well as the API
+  assert.match(script[1], /res\.status === 409/);
+  assert.match(script[1], /نسخهٔ شما قدیمی است/);
+  assert.match(script[1], /سرویس محلی در دسترس نیست/);
+  assert.match(script[1], /details\.current_revision/);
+
+  // the endpoints table the console prints must not lie about the API
+  assert.ok(html.includes('/v1/meetings/{id}/minutes/approval'), 'approval is listed for the operator');
+  assert.ok(html.includes('PDF'), 'the console states PDF is intentionally absent');
+});
+
+test('the exact payloads the console sends are accepted by the API', async () => {
+  const built = await makeApp();
+  const seeded = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: { title: 'کنسول و صورت‌جلسه' },
+  });
+  const meeting = seeded.json().meeting;
+  const minutesUrl = `/v1/meetings/${meeting.id}/minutes`;
+  const approvalUrl = `/v1/meetings/${meeting.id}/minutes/approval`;
+
+  // mnSaveAttendance(): { present, absent, expected_revision }
+  const attendance = await built.app.inject({
+    method: 'PUT',
+    url: minutesUrl,
+    headers: AUTH,
+    payload: { present: ['سارا احمدی', 'نرگس کریمی'], absent: ['امیر رضایی'], expected_revision: 0 },
+  });
+  assert.equal(attendance.statusCode, 200, attendance.body);
+  const rev1 = attendance.json().draft.revision;
+  assert.equal(rev1, 1);
+
+  // mnSign('chair'): { actor_role, actor_name, expected_revision }
+  const signed = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'chair', actor_name: 'سارا احمدی', expected_revision: rev1 },
+  });
+  assert.equal(signed.statusCode, 200, signed.body);
+  const rev2 = signed.json().draft.revision;
+  assert.equal(signed.json().document.approval.chair_name, 'سارا احمدی');
+
+  // a second console tab still holding rev1 gets the conflict the panel is built to show
+  const stale = await built.app.inject({
+    method: 'PUT',
+    url: minutesUrl,
+    headers: AUTH,
+    payload: { present: ['سارا احمدی'], absent: [], expected_revision: rev1 },
+  });
+  assert.equal(stale.statusCode, 409, 'the panel reloads instead of overwriting');
+  assert.equal(stale.json().error.details.current_revision, rev2);
+
+  // mnUnsign(): { actor_role, actor_name, revoke: true, expected_revision }
+  const withdrawn = await built.app.inject({
+    method: 'POST',
+    url: approvalUrl,
+    headers: AUTH,
+    payload: { actor_role: 'chair', actor_name: 'سارا احمدی', revoke: true, expected_revision: rev2 },
+  });
+  assert.equal(withdrawn.statusCode, 200, withdrawn.body);
+  assert.equal(withdrawn.json().draft.approved_by_chair, null);
+  assert.match(withdrawn.json().document.approval.approved_at, /ثبت نشده/);
 });
 
 test('the minutes draft round-trips and refuses stale writes', async () => {

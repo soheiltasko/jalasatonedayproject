@@ -24,7 +24,10 @@ const ENDPOINTS: Array<[string, string, string]> = [
   ['POST', '/v1/artifacts/{id}/approve', 'تایید مستند'],
   ['GET', '/v1/action-items', 'همه وظایف'],
   ['PATCH', '/v1/action-items/{id}', 'تغییر وضعیت وظیفه'],
-  ['POST', '/v1/meetings/{id}/exports', 'خروجی TXT/MD/JSON/SRT/VTT/CSV'],
+  ['GET', '/v1/meetings/{id}/minutes', 'صورت‌جلسهٔ استاندارد (قالب 2026.1): قالب + پیش‌نویس + سند'],
+  ['PUT', '/v1/meetings/{id}/minutes', 'ذخیرهٔ بخش‌های انسانی (رئیس/دبیر، حاضرین/غایبین، دستور، ریسک) با expected_revision'],
+  ['POST', '/v1/meetings/{id}/minutes/approval', 'امضا یا پس‌گرفتن امضای صورت‌جلسه (بخش ۱۱)'],
+  ['POST', '/v1/meetings/{id}/exports', 'خروجی TXT/MD/JSON/SRT/VTT/CSV + minutes/html/docx/zip (PDF عمدتاً نیست)'],
   ['POST', '/v1/meetings/{id}/ask', 'پرسش مبتنی بر شاهد از جلسه'],
   ['GET', '/v1/capabilities', 'توانمندی‌های واقعی این محیط'],
   ['GET', '/v1/models', 'کاتالوگ مدل‌ها + مدل‌های mock'],
@@ -72,6 +75,13 @@ export function consoleHtml(config: ApiConfig, token: string): string {
   .row { display:grid; gap:8px; grid-template-columns: 1fr; }
   .hint { color:var(--mut); font-size:12px; }
   .badge { display:inline-block; background:#22293a; color:var(--warn); border-radius:999px; padding:2px 10px; font-size:11.5px; margin-inline-end:6px; }
+  label { color: var(--mut); font-size: 12px; }
+  .row2 { display:grid; grid-template-columns: 92px 1fr; gap:8px; align-items:center; }
+  .row3 { display:grid; gap:8px; grid-template-columns: repeat(auto-fit,minmax(158px,1fr)); }
+  button.ghost { background:transparent; color:var(--acc); border:1px solid var(--line); }
+  .kv { display:grid; gap:3px; font-size:12.5px; }
+  .kv b { color: var(--mut); font-weight:600; }
+  .flag { color: var(--warn); }
 </style>
 </head>
 <body>
@@ -90,6 +100,30 @@ export function consoleHtml(config: ApiConfig, token: string): string {
     <div class="card"><h2>آمار</h2><div class="big" id="stats">…</div></div>
     <div class="card"><h2>توانمندی صوت</h2><div class="big" id="caps">…</div></div>
     <div class="card"><h2>رویدادها (cursor)</h2><div class="big" id="cursor">…</div></div>
+  </div>
+
+  <div class="card">
+    <h2>صورت‌جلسهٔ استاندارد (قالب <span id="mn-tpl">…</span>)</h2>
+    <div class="row">
+      <div class="row2">
+        <label for="mn-meeting">جلسه</label>
+        <select id="mn-meeting"></select>
+      </div>
+      <div class="kv" id="mn-summary">ابتدا یک جلسه انتخاب کنید؛ فهرست از <code>/v1/meetings</code> خوانده می‌شود.</div>
+      <label for="mn-present">حاضرین تأییدشده (هر خط یک نفر)</label>
+      <textarea id="mn-present" rows="3" placeholder="سارا احمدی"></textarea>
+      <label for="mn-absent">غایبین (هر خط یک نفر)</label>
+      <textarea id="mn-absent" rows="2" placeholder="امیر رضایی"></textarea>
+      <label for="mn-signer">نام امضاکننده</label>
+      <input id="mn-signer" placeholder="نرگس کریمی" />
+      <div class="row3">
+        <button id="mn-save">ذخیرهٔ حاضرین و غایبین</button>
+        <button id="mn-chair">امضای رئیس جلسه</button>
+        <button id="mn-secretary">امضای دبیر جلسه</button>
+        <button id="mn-unsign" class="ghost">پس‌گرفتن امضای من</button>
+      </div>
+      <pre id="mn-out">نتیجهٔ عملیات صورت‌جلسه اینجا نمایش داده می‌شود…</pre>
+    </div>
   </div>
 
   <div class="card">
@@ -144,6 +178,132 @@ document.getElementById('send').addEventListener('click', async () => {
   } catch (err) { out.textContent = 'ERROR: ' + err.message; }
   boot();
 });
+var mnRev = 0;
+var mnChairSig = '';
+var mnSecretarySig = '';
+
+function mnLines(id) {
+  var raw = document.getElementById(id).value.split('\\n');
+  var out = [];
+  for (var i = 0; i < raw.length; i++) {
+    var t = raw[i].trim();
+    if (t) out.push(t);
+  }
+  return out;
+}
+function mnSay(text, bad) {
+  var out = document.getElementById('mn-out');
+  out.textContent = text;
+  out.className = bad ? 'flag' : '';
+}
+function mnPath(id, suffix) { return '/v1/meetings/' + encodeURIComponent(id) + suffix; }
+function mnFold(value) { return String(value).toLocaleLowerCase('fa'); }
+function mnRow(label, value) {
+  var div = document.createElement('div');
+  var b = document.createElement('b');
+  b.textContent = label;
+  div.appendChild(b);
+  div.appendChild(document.createTextNode(' ' + value));
+  return div;
+}
+function mnCount(list) { return Array.isArray(list) ? list.length : 0; }
+
+async function mnList() {
+  var res = await j('/v1/meetings?limit=50');
+  var items = (res.body && (res.body.meetings || res.body.items)) || [];
+  var sel = document.getElementById('mn-meeting');
+  while (sel.firstChild) sel.removeChild(sel.firstChild);
+  for (var i = 0; i < items.length; i++) {
+    var opt = document.createElement('option');
+    opt.value = items[i].id;
+    opt.textContent = (items[i].title || items[i].id) + ' — ' + (items[i].started_at || '');
+    sel.appendChild(opt);
+  }
+  if (items.length) { await mnGet(); } else { mnSay('هیچ جلسه‌ای در این سرویس محلی نیست؛ اول یک جلسه بسازید.', true); }
+}
+
+async function mnGet() {
+  var id = document.getElementById('mn-meeting').value;
+  if (!id) { mnSay('جلسه‌ای انتخاب نشده است.', true); return; }
+  var res = await j(mnPath(id, '/minutes'));
+  if (res.status !== 200 || !res.body) { mnSay('خواندن صورت‌جلسه ناموفق: HTTP ' + res.status, true); return; }
+  var d = res.body.document || {};
+  var draft = res.body.draft || {};
+  var dates = d.dates || {};
+  var roster = d.roster || {};
+  var ap = d.approval || {};
+  mnRev = typeof draft.revision === 'number' ? draft.revision : 0;
+  mnChairSig = draft.approved_by_chair || '';
+  mnSecretarySig = draft.approved_by_secretary || '';
+  document.getElementById('mn-tpl').textContent = res.body.template_version || '—';
+  if (Array.isArray(draft.present)) document.getElementById('mn-present').value = draft.present.join('\\n');
+  if (Array.isArray(draft.absent)) document.getElementById('mn-absent').value = draft.absent.join('\\n');
+  var box = document.getElementById('mn-summary');
+  while (box.firstChild) box.removeChild(box.firstChild);
+  box.appendChild(mnRow('موضوع:', d.subject || '—'));
+  box.appendChild(mnRow('شمارهٔ سند:', d.document_no_fa || d.document_no || '—'));
+  box.appendChild(mnRow('تاریخ:', (dates.jalali_long || '—') + ' · ' + (dates.weekday || '—') + ' · ' + (dates.start_time || '—') + ' تا ' + (dates.end_time || '—') + ' (' + (dates.duration || '—') + ')'));
+  box.appendChild(mnRow('حضور:', mnCount(roster.present) + ' حاضر · ' + mnCount(roster.absent) + ' غایب · ' + mnCount(roster.unconfirmed) + ' تأییدنشده'));
+  box.appendChild(mnRow('امضا:', 'رئیس ' + (ap.chair_name || '—') + ' · دبیر ' + (ap.secretary_name || '—') + ' · ' + (ap.approved_at || '—')));
+  var qa = Array.isArray(d.qa) ? d.qa : [];
+  var qaRow = mnRow('هشدارهای کیفیت داده:', qa.length ? qa.length + ' مورد (بخش ۱۰ را ببینید)' : 'هیچ');
+  if (qa.length) qaRow.className = 'flag';
+  box.appendChild(qaRow);
+  mnSay('صورت‌جلسه بارگذاری شد · نسخهٔ پیش‌نویس ' + mnRev, false);
+}
+
+async function mnSend(method, suffix, payload) {
+  var id = document.getElementById('mn-meeting').value;
+  if (!id) { mnSay('جلسه‌ای انتخاب نشده است.', true); return null; }
+  var res;
+  try {
+    res = await j(mnPath(id, suffix), { method: method, body: JSON.stringify(payload) });
+  } catch (err) {
+    mnSay('سرویس محلی در دسترس نیست: ' + err.message, true);
+    return null;
+  }
+  if (res.status === 409) {
+    var cur = res.body && res.body.error && res.body.error.details ? res.body.error.details.current_revision : undefined;
+    mnSay('نسخهٔ شما قدیمی است' + (typeof cur === 'number' ? ' (نسخهٔ فعلی: ' + cur + ')' : '') + '؛ صورت‌جلسه دوباره بارگذاری شد — تغییرات خود را دوباره اعمال کنید.', true);
+    await mnGet();
+    return null;
+  }
+  if (res.status < 200 || res.status > 299) {
+    var code = res.body && res.body.error ? res.body.error.code : ('HTTP ' + res.status);
+    mnSay('رد شد: ' + code, true);
+    return null;
+  }
+  if (res.body && res.body.draft && typeof res.body.draft.revision === 'number') mnRev = res.body.draft.revision;
+  return res.body;
+}
+
+async function mnSaveAttendance() {
+  var body = await mnSend('PUT', '/minutes', { present: mnLines('mn-present'), absent: mnLines('mn-absent'), expected_revision: mnRev });
+  if (body) { await mnGet(); mnSay('حاضرین و غایبین ذخیره شد · نسخهٔ پیش‌نویس ' + mnRev, false); }
+}
+async function mnSign(role) {
+  var name = document.getElementById('mn-signer').value.trim();
+  if (!name) { mnSay('برای امضا، نام امضاکننده را وارد کنید.', true); return; }
+  var body = await mnSend('POST', '/minutes/approval', { actor_role: role, actor_name: name, expected_revision: mnRev });
+  if (body) { await mnGet(); mnSay('امضا ثبت شد (' + (role === 'chair' ? 'رئیس جلسه' : 'دبیر جلسه') + ') · نسخهٔ ' + mnRev, false); }
+}
+async function mnUnsign() {
+  var name = document.getElementById('mn-signer').value.trim();
+  var lower = mnFold(name);
+  var role = '';
+  if (mnChairSig && lower && lower === mnFold(mnChairSig)) role = 'chair';
+  else if (mnSecretarySig && lower && lower === mnFold(mnSecretarySig)) role = 'secretary';
+  if (!role) { mnSay('شما امضای ثبت‌شده‌ای ندارید که پس بگیرید؛ نام را همان‌طور وارد کنید که امضا کرده‌اید.', true); return; }
+  var body = await mnSend('POST', '/minutes/approval', { actor_role: role, actor_name: name, revoke: true, expected_revision: mnRev });
+  if (body) { await mnGet(); mnSay('امضا پس گرفته شد · نسخهٔ ' + mnRev, false); }
+}
+
+document.getElementById('mn-meeting').addEventListener('change', function () { mnGet(); });
+document.getElementById('mn-save').addEventListener('click', function () { mnSaveAttendance(); });
+document.getElementById('mn-chair').addEventListener('click', function () { mnSign('chair'); });
+document.getElementById('mn-secretary').addEventListener('click', function () { mnSign('secretary'); });
+document.getElementById('mn-unsign').addEventListener('click', function () { mnUnsign(); });
+
 boot();
 setInterval(boot, 8000);
 </script>

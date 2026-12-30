@@ -120,6 +120,18 @@
 4. **No notification of a pending signature**, no approval queue, no reminder before the next
    meeting, and no way to see "who has not signed yet" across a workspace.
 
+## 23. Operator console minutes panel — limits (added 2026-12-30)
+
+1. **The console script is compile-checked, not browser-run.** `services/api/test/api.test.mjs`
+   extracts the inline `<script>` and builds a `node:vm` Script from it — that already caught one
+   real bug (a `\n` inside the outer template literal emitted broken JS). There is no DOM, no
+   Playwright/jsdom run, so layout, `fetch` behaviour and the click handlers have never executed.
+2. **No approval workflow for a room of people.** The panel signs as one named person per click and
+   cannot show "who still has to sign"; it is an operator tool, not a signature ceremony.
+3. **The console talks to the loopback API only.** It cannot read the browser-local web app data
+   (`localStorage`/IndexedDB), so a meeting recorded purely in the web app must be pushed to the
+   companion before its minutes appear here. Web→API sync does not exist in either direction yet.
+
 ## 21. Minutes-draft / Jalali-UI / Android-minutes pass — still unverified (added 2026-12-30)
 
 1. **The Android minutes screen is compile-proved only on a runner, never on a handset.**
