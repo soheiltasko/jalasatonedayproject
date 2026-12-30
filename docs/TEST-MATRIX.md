@@ -201,6 +201,8 @@ repo's own esbuild and imported from a data URL, then driven by a fake `fetch`. 
 | secret hygiene | the token appears only in the `authorization` header; three failure scenarios assert it is absent from the whole JSON outcome and from the request body (verified by mutation) |
 | no hidden automation | the web suite asserts each of `pushMinutes(`/`readMinutes(`/`pingCompanion(` appears only after an `onClick=` in the panel, and the module has no timers, load listeners or top-level request |
 | degraded storage | with `localStorage` absent (private mode) nothing throws and nothing is remembered |
+| the bridge is reachable from the web dev origin | api suite: `OPTIONS /v1/meetings/x/minutes` from `http://localhost:5173` → 204 echoing the origin (never `*`), listing `authorization`/`content-type` and `Max-Age: 600`; the subsequent simple GET repeats the header with `Vary: origin`; `127.0.0.1:4173` and `[::1]:5173` also allowed |
+| CORS is not an authorisation hole | non-loopback origins (`collector.example.com`, `192.168.1.30:5173`, `example.localhost.attacker.test`, `null`) receive no `access-control-allow-origin` on GET **and** on preflight; an unauthenticated request from an allowed origin still returns 401 |
 
 ## Guards added from section ۱۱ signature honesty
 

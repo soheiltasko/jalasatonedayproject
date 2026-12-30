@@ -1750,3 +1750,41 @@ test('the sequence the web companion bridge sends is accepted and audited', asyn
   assert.ok(actions.includes('minutes.approval.recorded'), 'the web approval is now audited, unlike a purely local one');
   assert.equal(actions.filter((a) => a === 'minutes.approval.recorded').length, 2);
 });
+
+test('the companion accepts the web dev origin, so the browser bridge can actually reach it', async () => {
+  const built = await makeApp();
+  const vite = 'http://localhost:5173';
+
+  const preflight = await built.app.inject({
+    method: 'OPTIONS',
+    url: '/v1/meetings/whatever/minutes',
+    headers: { origin: vite, 'access-control-request-method': 'PUT', 'access-control-request-headers': 'authorization,content-type' },
+  });
+  assert.equal(preflight.statusCode, 204, 'preflight must not need auth');
+  assert.equal(preflight.headers['access-control-allow-origin'], vite, 'the loopback origin is echoed, never *');
+  assert.match(String(preflight.headers['access-control-allow-methods']), /PUT/);
+  assert.match(String(preflight.headers['access-control-allow-headers']), /authorization/);
+  assert.match(String(preflight.headers['access-control-allow-headers']), /expected_revision|if-match|content-type/, 'the headers the bridge sends are listed');
+  assert.equal(preflight.headers['access-control-max-age'], '600');
+
+  const simple = await built.app.inject({ method: 'GET', url: '/healthz', headers: { origin: vite } });
+  assert.equal(simple.headers['access-control-allow-origin'], vite, 'the real request carries CORS too, not just the preflight');
+  assert.match(String(simple.headers['vary']), /origin/i, 'a cached response must not be shared across origins');
+
+  for (const loopback of ['http://127.0.0.1:4173', 'http://[::1]:5173', 'https://localhost:3000']) {
+    const res = await built.app.inject({ method: 'GET', url: '/healthz', headers: { origin: loopback } });
+    assert.equal(res.headers['access-control-allow-origin'], loopback, `${loopback} is this machine`);
+  }
+
+  // anything that is not this machine gets no CORS headers, so the browser blocks it
+  for (const foreign of ['https://collector.example.com', 'http://192.168.1.30:5173', 'http://example.localhost.attacker.test', 'null']) {
+    const res = await built.app.inject({ method: 'GET', url: '/healthz', headers: { origin: foreign } });
+    assert.equal(res.headers['access-control-allow-origin'], undefined, `${foreign} must not be allowed`);
+    const opt = await built.app.inject({ method: 'OPTIONS', url: '/v1/meetings/x/minutes', headers: { origin: foreign } });
+    assert.equal(opt.headers['access-control-allow-origin'], undefined, `${foreign} preflight must fail`);
+  }
+
+  // and CORS is not an authorisation bypass: the same unauthenticated call still needs the token
+  const anon = await built.app.inject({ method: 'GET', url: '/v1/meetings', headers: { origin: vite } });
+  assert.ok(anon.statusCode === 401 || anon.statusCode === 403, `expected an auth rejection, got ${anon.statusCode}`);
+});

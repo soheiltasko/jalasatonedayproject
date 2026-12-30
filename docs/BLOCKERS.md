@@ -171,10 +171,15 @@ the loopback API, so a web approval can now be audited. What it does **not** do:
 3. **Conflict reporting without merging.** A 409 stops the sequence and tells the user to read the
    companion first; `readMinutes` reports the server revision and roster count as text. Unlike the
    operator console there is no side-by-side roster diff and no "take the server copy" action.
-4. **Never exercised by a real browser.** The suite drives the module through a fake `fetch`. The
-   React card has never been clicked, and the companion sends no CORS headers, so an
-   `http://localhost:5173` origin may fail on the preflight before any of this logic runs — the first
-   manual check must be `npm run dev` + `npm run dev:api`.
+4. **Never exercised by a real browser.** The suite drives the module through a fake `fetch`; the
+   React card has never been clicked in a browser, so layout and click wiring are unverified.
+   *(I first wrote here that the companion sends no CORS headers and that a `localhost:5173` preflight
+   would fail. That was wrong and I checked: `services/api/src/app.ts` already allows any loopback
+   http/https origin, answers `OPTIONS` with 204 and echoes the origin. A new api test now pins it —
+   `http://localhost:5173`, `http://127.0.0.1:4173`, `http://[::1]:5173` allowed;
+   `https://collector.example.com`, `http://192.168.1.30:5173`, `http://example.localhost.attacker.test`
+   and `null` get no `access-control-allow-origin`, and CORS is not an auth bypass: an anonymous call
+   from an allowed origin still gets 401.)*
 
 **Correction to §24.4 and to earlier README prose:** before this commit `PUT /minutes` and
 `POST /minutes/approval` published SSE events but wrote **no** audit rows, so "phone signatures are
