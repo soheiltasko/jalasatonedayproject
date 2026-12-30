@@ -596,6 +596,15 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
     // §9 fixes the event vocabulary, so a minute edit is announced as `meeting.updated`
     // with a minutes-specific payload instead of inventing a new event type.
     bus.publish('meeting.updated', { meeting_id: meeting.id, minutes_revision: draft.revision }, meeting.id);
+    // The trail has to say the draft changed: without this a minute edited through the API would be
+    // revision-locked yet invisible in `GET /v1/audit`.
+    store.auditEvent(principal, meeting.id, 'minutes.draft.updated', {
+      revision: draft.revision,
+      present: (draft.present ?? []).length,
+      absent: (draft.absent ?? []).length,
+      decisions: (draft.decisions ?? []).length,
+      actor: principal.actor,
+    });
     reply.code(200);
     return { draft, document: minutesFor(meeting, false) };
   });
@@ -677,6 +686,21 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: RouteCtx): void 
           minutes_approval: { role: body.actor_role, revoked: body.revoke === true, at: next.approved_at },
         },
         meeting.id,
+      );
+      // A signature is exactly the kind of claim an audit trail exists for. The name is stored as
+      // claimed (there is no credential behind it — docs/BLOCKERS.md §24), together with the server
+      // stamp, so a later dispute can show who said what, when, and against which revision.
+      store.auditEvent(
+        principal,
+        meeting.id,
+        body.revoke ? 'minutes.approval.revoked' : 'minutes.approval.recorded',
+        {
+          role: body.actor_role,
+          actor_name: actor,
+          at: next.approved_at ?? '',
+          revision: draft.revision,
+          actor: principal.actor,
+        },
       );
       reply.code(200);
       return { draft, document: minutesFor(meeting, false) };

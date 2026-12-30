@@ -1627,3 +1627,126 @@ test('a revision conflict keeps the operator\u2019s text instead of silently rel
   assert.match(script, /document\.getElementById\('mn-adopt'\)\.addEventListener/);
   assert.match(script, /mn-present'\)\.value = mnServer\.present/);
 });
+
+test('minutes edits and signatures leave a trail in GET /v1/audit', async () => {
+  const built = await makeApp();
+  const seeded = await built.app.inject({ method: 'POST', url: '/v1/meetings', headers: AUTH, payload: { title: 'ممیزی صورت\u200cجلسه' } });
+  const meeting = seeded.json().meeting;
+  const url = `/v1/meetings/${meeting.id}/minutes`;
+  const approvalUrl = `/v1/meetings/${meeting.id}/minutes/approval`;
+
+  const trail = async () => {
+    const res = await built.app.inject({ method: 'GET', url: `/v1/audit?entity_id=${meeting.id}`, headers: AUTH });
+    assert.equal(res.statusCode, 200);
+    return res.json().items;
+  };
+
+  // before any minutes work the trail only holds the meeting creation
+  const actions = async () => (await trail()).map((item) => item.action);
+  assert.ok(!(await actions()).some((a) => String(a).startsWith('minutes.')), 'no minutes events yet');
+
+  await built.app.inject({ method: 'PUT', url, headers: AUTH, payload: { present: ['سارا احمدی', 'نرگس کریمی'], absent: ['امیر رضایی'], summary: 'خلاصه', expected_revision: 0 } });
+  let items = await trail();
+  const edit = items.find((item) => item.action === 'minutes.draft.updated');
+  assert.ok(edit, 'a draft edit must be auditable');
+  assert.equal(edit.metadata_redacted.present, 2);
+  assert.equal(edit.metadata_redacted.absent, 1);
+  assert.equal(edit.metadata_redacted.revision, 1);
+
+  await built.app.inject({ method: 'POST', url: approvalUrl, headers: AUTH, payload: { actor_role: 'chair', actor_name: 'سارا احمدی' } });
+  items = await trail();
+  const signed = items.find((item) => item.action === 'minutes.approval.recorded');
+  assert.ok(signed, 'a signature must be auditable');
+  assert.equal(signed.metadata_redacted.role, 'chair');
+  assert.equal(signed.metadata_redacted.actor_name, 'سارا احمدی');
+  assert.match(String(signed.metadata_redacted.at), /^\d{4}-\d{2}-\d{2}T/);
+
+  await built.app.inject({ method: 'POST', url: approvalUrl, headers: AUTH, payload: { actor_role: 'chair', actor_name: 'سارا احمدی', revoke: true } });
+  items = await trail();
+  assert.ok(items.some((item) => item.action === 'minutes.approval.revoked'), 'a withdrawal must be auditable too');
+  // revoking is recorded, the earlier signature is not rewritten
+  assert.ok(items.some((item) => item.action === 'minutes.approval.recorded'), 'the trail is append-only');
+
+  // and a rejected approval must not pretend anything happened
+  const rejected = await built.app.inject({ method: 'POST', url: approvalUrl, headers: AUTH, payload: { actor_role: 'chair', actor_name: 'ا' } });
+  assert.equal(rejected.statusCode, 400);
+  const after = await trail();
+  assert.equal(after.length, items.length, 'a 400 adds no audit row');
+});
+
+test('the sequence the web companion bridge sends is accepted and audited', async () => {
+  const built = await makeApp();
+  // apps/web/src/companion.ts builds exactly this create body (MeetingCreate has no ended_at/location)
+  const created = await built.app.inject({
+    method: 'POST',
+    url: '/v1/meetings',
+    headers: AUTH,
+    payload: {
+      title: 'بازنگری کیفیت صدا',
+      started_at: '2026-03-21T06:30:00.000Z',
+      timezone: 'Asia/Tehran',
+      language: 'fa',
+      notes: 'یادداشت جلسه',
+      participants: [{ display_name: 'سارا احمدی', role: null }, { display_name: 'نرگس کریمی', role: null }],
+    },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const id = created.json().meeting.id;
+
+  // minutesPushBody() plus the lock
+  const pushed = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/meetings/${id}/minutes`,
+    headers: AUTH,
+    payload: {
+      chair: 'سارا احمدی',
+      secretary: 'نرگس کریمی',
+      location: 'اتاق ۳',
+      classification: 'داخلی',
+      summary: 'دربارهٔ تنظیم صدا.',
+      agenda: ['کیفیت ضبط'],
+      decisions: ['فعال‌سازی limiter'],
+      risks: ['کمبود درایور'],
+      present: ['سارا احمدی', 'نرگس کریمی'],
+      absent: ['امیر رضایی'],
+      next_topic: 'بررسی اجرا',
+      next_at: '2026-03-28T06:00:00.000Z',
+      expected_revision: 0,
+    },
+  });
+  assert.equal(pushed.statusCode, 200, pushed.body);
+  const rev1 = pushed.json().draft.revision;
+
+  // approvalBodies(): chair then secretary, each against the newest revision
+  let revision = rev1;
+  for (const [role, name] of [['chair', 'سارا احمدی'], ['secretary', 'نرگس کریمی']]) {
+    const res = await built.app.inject({
+      method: 'POST',
+      url: `/v1/meetings/${id}/minutes/approval`,
+      headers: AUTH,
+      payload: { actor_role: role, actor_name: name, expected_revision: revision },
+    });
+    assert.equal(res.statusCode, 200, `${role}: ${res.body}`);
+    revision = res.json().draft.revision;
+  }
+
+  const final = await built.app.inject({ method: 'GET', url: `/v1/meetings/${id}/minutes`, headers: AUTH });
+  assert.deepEqual(final.json().document.approval.pending_signatures, []);
+  assert.equal(final.json().document.approval.chair_signed, true);
+  assert.equal(final.json().document.approval.secretary_signed, true);
+
+  // a second browser tab holding the old revision gets the conflict the bridge reports
+  const stale = await built.app.inject({
+    method: 'PUT',
+    url: `/v1/meetings/${id}/minutes`,
+    headers: AUTH,
+    payload: { present: ['سارا احمدی'], absent: [], expected_revision: rev1 },
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().error.details.current_revision, revision);
+
+  const audit = await built.app.inject({ method: 'GET', url: `/v1/audit?entity_id=${id}`, headers: AUTH });
+  const actions = audit.json().items.map((item) => item.action);
+  assert.ok(actions.includes('minutes.approval.recorded'), 'the web approval is now audited, unlike a purely local one');
+  assert.equal(actions.filter((a) => a === 'minutes.approval.recorded').length, 2);
+});

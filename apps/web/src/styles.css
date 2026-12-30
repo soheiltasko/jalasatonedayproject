@@ -449,5 +449,8 @@ html, body, #root {
 
 .sign-controls { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
 .minutes-sign { display: grid; gap: 4px; font-size: 13.5px; }
+.companion-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.companion-status { min-height: 20px; margin: 8px 0 0; font-size: 13px; color: var(--muted, var(--text-2, #666)); }
+.companion-status.warn { color: var(--warn); }
 .sign-pending { color: var(--warn); font-weight: 600; }
 .sign-done { color: var(--ok); }

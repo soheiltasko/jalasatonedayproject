@@ -152,9 +152,35 @@ Android. That removes the misleading-rendering risk, **not** the identity risk:
    non-repudiation (PDF digital signature, or a detached signature + manifest) is not implemented.
 3. **Withdrawal is same-name, not same-session.** A case-folded name compare is the only check, so
    two people with the same name can revoke each other.
-4. **Web approval stays local.** `draft.approval` in the browser is written to `localStorage` and
-   never reaches the API, so a web-approved minute is unaudited and the server's
-   `pending_signatures` list is unchanged — the two paths are still unmerged (§18, §23.3).
+4. **Web approval reaches the API only when the user sends it.** Since §25 the browser can mirror
+   `draft.approval` through `POST /minutes/approval`, but nothing happens on its own: an approval
+   that was never sent is still unaudited and the server's `pending_signatures` list still shows both
+   roles outstanding (§18, §23.3).
+
+## 25. Web → companion bridge — limits (added 2026-12-30)
+
+`apps/web/src/companion.ts` and the «همراه محلی» card mirror the human minute and its signatures into
+the loopback API, so a web approval can now be audited. What it does **not** do:
+
+1. **No transcript, audio or coverage.** Only `MeetingCreate` plus the minutes draft fields travel, so
+   a mirrored meeting has thin sections ۳–۷ server-side; the browser's own export (built from local
+   segments) remains the complete document.
+2. **The link lives in one browser.** `meeting-intel:companion-links:v1` maps local record → server
+   meeting id in `localStorage`. Clearing site data, another profile or another machine silently
+   creates a *second* server meeting; nothing in the API can tell they were the same recording.
+3. **Conflict reporting without merging.** A 409 stops the sequence and tells the user to read the
+   companion first; `readMinutes` reports the server revision and roster count as text. Unlike the
+   operator console there is no side-by-side roster diff and no "take the server copy" action.
+4. **Never exercised by a real browser.** The suite drives the module through a fake `fetch`. The
+   React card has never been clicked, and the companion sends no CORS headers, so an
+   `http://localhost:5173` origin may fail on the preflight before any of this logic runs — the first
+   manual check must be `npm run dev` + `npm run dev:api`.
+
+**Correction to §24.4 and to earlier README prose:** before this commit `PUT /minutes` and
+`POST /minutes/approval` published SSE events but wrote **no** audit rows, so "phone signatures are
+recorded in the audit" was only half-true — the revision lock and server stamp existed, the trail did
+not. `minutes.draft.updated`, `minutes.approval.recorded` and `minutes.approval.revoked` were added
+here and are covered by tests (append-only, silent on a 400).
 
 ## 21. Minutes-draft / Jalali-UI / Android-minutes pass — still unverified (added 2026-12-30)
 

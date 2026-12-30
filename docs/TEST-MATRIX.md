@@ -184,6 +184,24 @@
 | Web minutes/audio | 7 tests: PWA manifest/icons, SW bypass rules, index.html metadata, panel export paths, extractive label, audio setup persistence, no untranslated/CJK copy | real device meter test with a loudspeaker; browser print preview |
 | Brand | desktop/android tests assert committed artwork and that the placeholder generator cannot overwrite it | visual check on a Windows taskbar + Android launcher |
 
+## Guards added from the web → companion bridge (`apps/web/src/companion.ts`)
+
+This is the first *behavioural* browser-side suite in the repo: the module is transpiled with the
+repo's own esbuild and imported from a data URL, then driven by a fake `fetch`. No DOM, no React.
+
+| invariant | how it is enforced |
+|---|---|
+| local-first is a hard gate | non-loopback/`ftp:`/empty/garbage bases return a Persian refusal and the recorded call list is **empty** — not one request, not even `/healthz` |
+| optimistic locking | first push sends `expected_revision: 0`, the reused link sends the last seen revision, each approval uses the revision the previous response returned; removing the lock turns 3 tests red (verified) |
+| a conflict is not resolved by force | a 409 on the PUT yields `REVISION_CONFLICT` + `serverRevision`, and **zero** approval calls follow |
+| read-then-push recovers | after `readMinutes` adopts the server revision, the same push that conflicted succeeds |
+| offline ≠ conflict | a throwing `fetch` gives `COMPANION_OFFLINE` with a retry hint, and the created meeting id is kept so a retry does not duplicate the meeting |
+| no pointless round-trip | approval names without a confirmed roster stop locally with `APPROVAL_NEEDS_ATTENDANCE` before any call |
+| payload honesty | every key of the create/PUT bodies is checked against `MeetingCreate`/`MinutesDraftInput` in `services/api/openapi.json`; `approved_*` must never appear in the draft body; arrays/strings are clipped to `maxItems`/`maxLength` |
+| secret hygiene | the token appears only in the `authorization` header; three failure scenarios assert it is absent from the whole JSON outcome and from the request body (verified by mutation) |
+| no hidden automation | the web suite asserts each of `pushMinutes(`/`readMinutes(`/`pingCompanion(` appears only after an `onClick=` in the panel, and the module has no timers, load listeners or top-level request |
+| degraded storage | with `localStorage` absent (private mode) nothing throws and nothing is remembered |
+
 ## Guards added from section ۱۱ signature honesty
 
 | area | automated | manual / open |

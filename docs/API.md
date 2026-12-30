@@ -35,6 +35,18 @@ node services/api/dist/server.js               # پیش‌فرض: http://127.0.0
 جای‌گیری متن سرور در کادرها دکمهٔ جداگانهٔ `#mn-adopt` است. قطعی سرویس پیام دیگری. مقادیر با `textContent` نوشته می‌شوند (هرگز `innerHTML`) و تست، اسکریپت درون‌خطی را با
 `node:vm` کامپایل می‌کند.
 
+## ممیزی صورت‌جلسه
+
+سه کنش صورت‌جلسه در `GET /v1/audit?entity_id={meeting}` دیده می‌شوند:
+
+| اکشن | metadata |
+|---|---|
+| `minutes.draft.updated` | `revision`, `present`, `absent`, `decisions`, `actor` |
+| `minutes.approval.recorded` | `role`, `actor_name`, `at` (مهر زمانی سرور), `revision`, `actor` |
+| `minutes.approval.revoked` | همان‌ها؛ ردیف «ضبط» بازنویسی نمی‌شود (ممیزی فقط افزودنی است) |
+
+درخواستی که با ۴۰۰ رد می‌شود هیچ ردیف ممیزی اضافه نمی‌کند (تست در `services/api/test/api.test.mjs`).
+
 ## احراز هویت و ایزولاسیون workspace
 
 ```

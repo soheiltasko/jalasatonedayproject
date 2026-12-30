@@ -8,7 +8,7 @@ timestamped quote from the transcript.** Nothing leaves the device unless you pa
 companion or explicitly enable a provider.
 
 > **Status / وضعیت:** Phases 0–6 of [`AI-Meeting-Master-Plan.md`](AI-Meeting-Master-Plan.md)
-> are implemented. `npm run build && npm run typecheck && npm test` → **164 tests pass, 0 fail**.
+> are implemented. `npm run build && npm run typecheck && npm test` → **181 tests pass, 0 fail**.
 > Native binaries (Windows installer, Android APK) are **not** built or signed here, and no
 > WER/DER/RTF benchmark was measured — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (what is
 > proven vs. what still needs real devices) and [docs/BLOCKERS.md](docs/BLOCKERS.md).
@@ -24,7 +24,7 @@ companion or explicitly enable a provider.
 ```bash
 npm install                 # همان npm workspaces، بدون ابزار اضافه
 npm run build               # build کل monorepo (exit 0)
-npm test                    # 164 tests: contracts/engine/export/adapters/api/web/desktop/android
+npm test                    # 181 tests: contracts/engine/export/adapters/api/web/desktop/android
 npm run typecheck           # TypeScript strict در همه پکیج‌ها
 ```
 
@@ -66,6 +66,13 @@ npm run dev:web             # http://localhost:5173  (RTL فارسی)
   فقط در سرور هست و با ذخیره حذف می‌شود). جای‌گیری نسخهٔ سرور در کادرها یک دکمهٔ جدا است
   (`#mn-adopt`)، نه اثر جانبی. قطعی سرویس پیام دیگری می‌دهد. مقادیر با `textContent` نوشته
   می‌شوند (بدون `innerHTML`).
+- **پل وب به همراه** (`apps/web/src/companion.ts`): کارت «همراه محلی (ثبت در ممیزی)» در پنل
+  صورت‌جلسه، با سه کنش دستی: آزمون اتصال، خواندن از همراه، و ارسال پیش‌نویس + امضاها. این پل
+  امضای وب را از `localStorage` بیرون می‌آورد و از همان `POST /minutes/approval` گوشی/کنسول استفاده
+  می‌کند، پس در ممیزی ثبت می‌شود. سه قید سخت: فقط loopback (نشانی غیرلوپ‌بک **بدون هیچ درخواستی**
+  رد می‌شود)، فقط با کلیک (هیچ timer یا همگام‌سازی خودکار وجود ندارد)، و تضاد نسخه (۴۰۹) هرگز با
+  بازنویسی اجباری حل نمی‌شود. تست‌های رفتاری این ماژول با `esbuild` + `fetch` ساختگی اجرا می‌شوند
+  (`apps/web/test/companion.test.mjs`، ۱۴ تست) — نه فقط بررسی متن منبع.
 - **PWA**: نصب‌پذیر، آفلاین‌شونده، با نوار وضعیت «آفلاین» و «به‌روزرسانی آماده است»؛
   service worker هرگز به `/v1` دست نمی‌زند.
 - **پرسش از AI** فقط روی بخش‌های مرتبط با سوال اجرا می‌شود (context pack) و پاسخ با شاهد
@@ -158,7 +165,7 @@ docs/                             PLAN · ARCHITECTURE · API · THREAT-MODEL ·
 ## 5. Testing
 
 ```bash
-npm test                # 164 tests (38 packages + 32 api + 27 web + 26 desktop + 25 android + 16 CI)
+npm test                # 181 tests (38 packages + 34 api + 42 web + 26 desktop + 25 android + 16 CI)
 npm run test:ci         # repo-level tests validating .github/workflows/ci.yml
 npm run check:native    # structural lint of 12 Rust + 16 Kotlin files
 npm run models:report   # model/license gate: which models may actually install

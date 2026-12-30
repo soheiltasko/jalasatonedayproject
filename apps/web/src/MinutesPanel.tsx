@@ -11,8 +11,21 @@ import {
   CheckCircle2,
   Circle,
   PencilLine,
+  Cable,
 } from 'lucide-react';
 import type { MeetingRecord, MinutesDraft } from './store.js';
+import {
+  DEFAULT_COMPANION_BASE,
+  companionProblem,
+  forgetLink,
+  linkFor,
+  loadCompanionTarget,
+  pingCompanion,
+  pushMinutes,
+  readMinutes,
+  saveCompanionTarget,
+  type CompanionLink,
+} from './companion.js';
 import { jalaliLabel } from './dates.js';
 import {
   buildMinutesDocument,
@@ -123,6 +136,14 @@ function printHtml(html: string, title: string): string {
   return '';
 }
 
+/**
+ * A companion call the panel may run after a click; it returns the line to show.
+ * (Written as a call signature: the i18n guard in `apps/web/test/web.test.mjs` treats a closing
+ * angle bracket followed by a Latin word and an opening one as UI copy, so an arrow-typed
+ * `Promise string` return annotation written that way would read as untranslated English.)
+ */
+type CompanionRun = { (): Promise<string> };
+
 export function MinutesPanel({
   record,
   draft,
@@ -139,6 +160,37 @@ export function MinutesPanel({
   // seeded from an existing signature so reopening the form never loses who signed
   const [signChair, setSignChair] = useState(draft.approval?.chair ?? '');
   const [signSecretary, setSignSecretary] = useState(draft.approval?.secretary ?? '');
+  // The companion bridge is inert until a click: loading the panel never touches the network.
+  const [target, setTarget] = useState(() => loadCompanionTarget() ?? { base: DEFAULT_COMPANION_BASE, token: '' });
+  const [link, setLink] = useState<CompanionLink | null>(() => linkFor(record.meeting.id));
+  const [companionNotice, setCompanionNotice] = useState('');
+  const [companionBusy, setCompanionBusy] = useState(false);
+
+  const meetingMeta = {
+    localId: record.meeting.id,
+    title: record.meeting.title,
+    startedAt: record.meeting.started_at ?? null,
+    timezone: timezone || record.meeting.timezone || null,
+    notes: record.meeting.notes ?? null,
+  };
+
+  const withCompanion = async (label: string, run: CompanionRun) => {
+    const blocked = companionProblem(target.base);
+    if (blocked) {
+      setCompanionNotice(blocked);
+      return;
+    }
+    setCompanionBusy(true);
+    setCompanionNotice(label + '…');
+    try {
+      setCompanionNotice(await run());
+    } catch (err) {
+      setCompanionNotice('خطای غیرمنتظره: ' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setCompanionBusy(false);
+      setLink(linkFor(record.meeting.id));
+    }
+  };
 
   const document_ = useMemo((): MinutesDocument => {
     const coverage = computeCoverageSummary(record.coverageSpans, record.meeting.duration_ms ?? 0);
@@ -643,13 +695,114 @@ export function MinutesPanel({
               </p>
             )}
             <p className="field-hint">
-              تأیید فقط در همین دستگاه ذخیره می‌شود؛ با سرویس همراه، از
-              <span className="ltr"> POST /v1/meetings/{'{id}'}/minutes/approval</span> استفاده می‌شود تا
-              در ممیزی ثبت گردد.
+              تا وقتی از بخش «همراه محلی» ارسال نکنید، این تأیید فقط در همین دستگاه ذخیره می‌شود و در
+              ممیزی سرویس ثبت نمی‌گردد. ارسال، امضاها را با
+              <span className="ltr"> POST /v1/meetings/{'{id}'}/minutes/approval</span> ثبت می‌کند.
             </p>
           </div>
         )}
         <p className="minutes-hint">{document_.footnotes.join(' ')}</p>
+      </section>
+
+      <section className="card minutes-section">
+        <h4>
+          <Cable size={14} /> همراه محلی (ثبت در ممیزی)
+        </h4>
+        <p className="field-hint">
+          این برنامه محلی‌محور است. هیچ داده‌ای بدون کلیک شما ارسال نمی‌شود و نشانی‌هایی که روی
+          این رایانه نیستند (loopback نیستند) پذیرفته نمی‌شوند.
+        </p>
+        <div className="field-grid">
+          <div>
+            <label className="field-label" htmlFor="companion-base">
+              نشانی همراه
+            </label>
+            <input
+              id="companion-base"
+              className="field"
+              dir="ltr"
+              value={target.base}
+              spellCheck={false}
+              onChange={(event) => setTarget({ ...target, base: event.target.value })}
+            />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="companion-token">
+              توکن (در همین مرورگر می‌ماند)
+            </label>
+            <input
+              id="companion-token"
+              className="field"
+              dir="ltr"
+              type="password"
+              autoComplete="off"
+              value={target.token}
+              onChange={(event) => setTarget({ ...target, token: event.target.value })}
+            />
+          </div>
+        </div>
+        <div className="companion-actions">
+          <button
+            className="btn"
+            onClick={() => {
+              saveCompanionTarget(target);
+              setCompanionNotice(companionProblem(target.base) ?? 'نشانی ذخیره شد.');
+            }}
+          >
+            ذخیرهٔ نشانی
+          </button>
+          <button className="btn" disabled={companionBusy} onClick={() => void withCompanion('آزمون اتصال', async () => (await pingCompanion(target)).message)}>
+            آزمون اتصال
+          </button>
+          <button
+            className="btn"
+            disabled={companionBusy}
+            onClick={() =>
+              void withCompanion('خواندن', async () => {
+                const out = await readMinutes(meetingMeta, target);
+                if (!out.outcome.ok) return out.outcome.message;
+                const present = Array.isArray(out.draft?.present) ? (out.draft?.present as unknown[]).length : 0;
+                return out.outcome.message + ' حاضرین در همراه: ' + present + ' · این خواندن چیزی را در این مرورگر تغییر نداد.';
+              })
+            }
+          >
+            خواندن از همراه
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={companionBusy}
+            onClick={() =>
+              void withCompanion('ارسال', async () => {
+                const out = await pushMinutes(meetingMeta, draft, target);
+                const rev = typeof out.revision === 'number' ? ' · نسخهٔ ' + out.revision : '';
+                return out.message + rev;
+              })
+            }
+          >
+            ارسال پیش‌نویس و امضاها
+          </button>
+          {link && (
+            <button
+              className="btn"
+              onClick={() => {
+                forgetLink(record.meeting.id);
+                setLink(null);
+                setCompanionNotice('پیوند این جلسه با همراه فراموش شد؛ ارسال بعدی جلسهٔ تازه‌ای می‌سازد.');
+              }}
+            >
+              فراموش کردن پیوند
+            </button>
+          )}
+        </div>
+        {link && (
+          <p className="field-hint">
+            پیوند فعال: <span className="ltr">{link.meetingId}</span> · نسخهٔ {toFaDigits(link.revision)} · آخرین
+            همگام‌سازی {jalaliLabel(link.syncedAt, timezone).long}
+          </p>
+        )}
+        <p className={'companion-status' + (companionNotice.includes('نشده') || companionNotice.includes('نیست') ? ' warn' : '')}>
+          {companionNotice}
+        </p>
       </section>
 
       <section className="card minutes-section">

@@ -352,3 +352,38 @@ test('the minutes panel separates a printed name from a real signature', () => {
   // and the state is never re-derived from a timestamp in the browser
   assert.ok(!/draft\.approval\.at\s*&&\s*!.*signed/.test(minutes), 'no local inference of signature state');
 });
+
+test('the companion bridge is inert until the operator clicks, and never leaves the machine', () => {
+  const companion = read('src/companion.ts');
+  assert.ok(companion.length > 0, 'the bridge exists as its own module');
+  // every network entry point in the panel sits behind an onClick
+  for (const fn of ['pushMinutes(', 'readMinutes(', 'pingCompanion(']) {
+    const at = [];
+    let i = minutes.indexOf(fn);
+    while (i !== -1) {
+      at.push(i);
+      i = minutes.indexOf(fn, i + 1);
+    }
+    assert.ok(at.length > 0, `${fn} should be wired in the panel`);
+    for (const index of at) {
+      const before = minutes.slice(Math.max(0, index - 260), index);
+      assert.ok(before.includes('onClick='), `${fn} must only run from a click handler`);
+    }
+  }
+  // and nothing in the module runs on import
+  assert.ok(!/^[^ \t]*\n(fetch|void|await)/m.test(companion), 'no top-level request');
+  assert.ok(!/\bsetInterval\(|\boneMinute|addEventListener\(['"]load/.test(companion), 'no timers, no auto-sync');
+  // the guard is applied before any request in the three public entry points
+  assert.equal((companion.match(/companionProblem\(/g) || []).length >= 4, true, 'guard used in push/read/ping');
+  assert.ok(companion.includes("code: 'COMPANION_NOT_LOOPBACK'"));
+  // token handling
+  assert.match(minutes, /type="password"/);
+  assert.match(minutes, /autoComplete="off"/);
+  assert.ok(!/console\.(log|warn|error)\([^)]*token/.test(companion + minutes), 'the token is never logged');
+  assert.ok(!/localStorage\.setItem\([^)]*token(?!!)/.test(companion) || companion.includes('COMPANION_TARGET_KEY'), 'the token is only stored under the companion key');
+  // copy states the promise
+  assert.match(minutes, /هیچ داده‌ای بدون کلیک شما ارسال نمی‌شود/);
+  assert.match(minutes, /loopback/);
+  assert.match(css, /\.companion-actions/);
+  assert.match(css, /\.companion-status/);
+});
