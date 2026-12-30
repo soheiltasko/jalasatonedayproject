@@ -310,16 +310,18 @@ private fun MinutesPanel(companionUrl: String, token: String) {
                 message = needMeetingText
             } else {
                 message = loadingText
-                val result = runCatching { MinutesClient(companionUrl, token).saveAttendance(id, present, absent, current) }
-                withContext(Dispatchers.Main) {
-                    val write = result.getOrNull()
-                    message = when {
-                        write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
-                        write.conflict -> conflictText
-                        write.ok -> "$savedText · rev ${write.revision}"
-                        else -> "${write.code ?: "error"}"
+                CoroutineScope(Dispatchers.IO).launch {
+                    val result = runCatching { MinutesClient(companionUrl, token).saveAttendance(id, present, absent, current) }
+                    withContext(Dispatchers.Main) {
+                        val write = result.getOrNull()
+                        message = when {
+                            write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
+                            write.conflict -> conflictText
+                            write.ok -> "$savedText · rev ${write.revision}"
+                            else -> "${write.code ?: "error"}"
+                        }
+                        if (write != null && write.revision >= 0) revision = write.revision
                     }
-                    if (write != null && write.revision >= 0) revision = write.revision
                 }
             }
         }) { Text(saveAttendanceLabel) }
@@ -333,16 +335,18 @@ private fun MinutesPanel(companionUrl: String, token: String) {
                 message = needNameText
             } else {
                 message = loadingText
-                val result = runCatching { MinutesClient(companionUrl, token).approve(id, "chair", name, false, current) }
-                withContext(Dispatchers.Main) {
-                    val write = result.getOrNull()
-                    message = when {
-                        write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
-                        write.conflict -> conflictText
-                        write.ok -> "$savedText · rev ${write.revision}"
-                        else -> "${write.code ?: "error"}"
+                CoroutineScope(Dispatchers.IO).launch {
+                    val result = runCatching { MinutesClient(companionUrl, token).approve(id, "chair", name, false, current) }
+                    withContext(Dispatchers.Main) {
+                        val write = result.getOrNull()
+                        message = when {
+                            write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
+                            write.conflict -> conflictText
+                            write.ok -> "$savedText · rev ${write.revision}"
+                            else -> "${write.code ?: "error"}"
+                        }
+                        if (write != null && write.revision >= 0) revision = write.revision
                     }
-                    if (write != null && write.revision >= 0) revision = write.revision
                 }
             }
         }) { Text(signChairLabel) }
@@ -356,16 +360,18 @@ private fun MinutesPanel(companionUrl: String, token: String) {
                 message = needNameText
             } else {
                 message = loadingText
-                val result = runCatching { MinutesClient(companionUrl, token).approve(id, "secretary", name, false, current) }
-                withContext(Dispatchers.Main) {
-                    val write = result.getOrNull()
-                    message = when {
-                        write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
-                        write.conflict -> conflictText
-                        write.ok -> "$savedText · rev ${write.revision}"
-                        else -> "${write.code ?: "error"}"
+                CoroutineScope(Dispatchers.IO).launch {
+                    val result = runCatching { MinutesClient(companionUrl, token).approve(id, "secretary", name, false, current) }
+                    withContext(Dispatchers.Main) {
+                        val write = result.getOrNull()
+                        message = when {
+                            write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
+                            write.conflict -> conflictText
+                            write.ok -> "$savedText · rev ${write.revision}"
+                            else -> "${write.code ?: "error"}"
+                        }
+                        if (write != null && write.revision >= 0) revision = write.revision
                     }
-                    if (write != null && write.revision >= 0) revision = write.revision
                 }
             }
         }) { Text(signSecretaryLabel) }
@@ -384,16 +390,18 @@ private fun MinutesPanel(companionUrl: String, token: String) {
                 message = unsignUnknownText
             } else {
                 message = loadingText
-                val result = runCatching { MinutesClient(companionUrl, token).approve(id, role, name, true, current) }
-                withContext(Dispatchers.Main) {
-                    val write = result.getOrNull()
-                    message = when {
-                        write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
-                        write.conflict -> conflictText
-                        write.ok -> "$savedText · rev ${write.revision}"
-                        else -> "${write.code ?: "error"}"
+                CoroutineScope(Dispatchers.IO).launch {
+                    val result = runCatching { MinutesClient(companionUrl, token).approve(id, role, name, true, current) }
+                    withContext(Dispatchers.Main) {
+                        val write = result.getOrNull()
+                        message = when {
+                            write == null -> "$unavailableText: ${result.exceptionOrNull()?.message}"
+                            write.conflict -> conflictText
+                            write.ok -> "$savedText · rev ${write.revision}"
+                            else -> "${write.code ?: "error"}"
+                        }
+                        if (write != null && write.revision >= 0) revision = write.revision
                     }
-                    if (write != null && write.revision >= 0) revision = write.revision
                 }
             }
         }) { Text(btnUnsignLabel) }

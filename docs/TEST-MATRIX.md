@@ -191,7 +191,7 @@
 | Contract | android test (suite 23): `MEETING_MINUTES_APPROVAL` exists in `ApiContract` **and** in `services/api/openapi.json`; `saveAttendance`/`approve` send `expected_revision`; `WriteResult` separates ok / conflict / failure; `ok = false, revision = -1` on a transport error | — |
 | UI | conflict copy is distinct from offline copy; revision is updated only from a real server response; blank textarea lines are dropped before sending; withdraw only offered when the typed name matches the stored signer; no hardcoded Persian copy in Kotlin (it lives in `values/strings.xml`) | a two-device conflict test (one phone + console) |
 | Localisation | every new key exists in `values/` (fa) **and** `values-en/` | wording review by a native speaker |
-| Compose safety | brace-matched guard rejects `stringResource()`/`Text()` inside `remember {` or `launch {` (the error CI caught on run 52644301768) | — |
+| Compose safety | brace-matched guard rejects `stringResource()`/`Text()` inside `remember {` or `launch {` (CI run 52644301768) **and** rejects any `withContext(` that is not inside a `launch { }` or a `suspend fun` body (CI run 52650825843 — four onClick lambdas called a suspend function directly). Both guards were verified to fail after re-introducing the original bug | — |
 
 ## Guards added from the approval (section ۱۱) pass
 

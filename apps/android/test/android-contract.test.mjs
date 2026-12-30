@@ -355,6 +355,44 @@ test('MeetingDao exposes the newest meeting for the minutes screen', () => {
   assert.match(db, /suspend fun latestId\(\): String\?/);
 });
 
+test('every suspend call in the Android UI sits inside a coroutine (kotlinc run 52650825843)', () => {
+  const ui = read('app/src/main/kotlin/com/meetingintel/ui/MainActivity.kt');
+  // CI proved that a `withContext(...)` written straight into an onClick lambda fails compile with
+  // "Suspend function ... should be called only from a coroutine or another suspend function".
+  // Map every launch { } range and require each withContext/first-block suspend use to be inside one.
+  const ranges = [];
+  for (const match of ui.matchAll(/\blaunch \{/g)) {
+    let depth = 0;
+    let i = ui.indexOf('{', match.index);
+    const start = i;
+    for (; i < ui.length; i += 1) {
+      if (ui[i] === '{') depth += 1;
+      else if (ui[i] === '}') {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    ranges.push([start, i]);
+  }
+  assert.ok(ranges.length >= 6, `expected the coroutine blocks, found ${ranges.length}`);
+  const offenders = [];
+  for (const match of ui.matchAll(/\bwithContext\s*\(/g)) {
+    const insideCoroutine = ranges.some(([a, b]) => match.index > a && match.index < b);
+    // `private suspend fun f(...): String = withContext(IO) { ... }` is an expression body: legal,
+    // because the enclosing function is itself suspend.
+    const before = ui.slice(Math.max(0, match.index - 160), match.index);
+    const expressionBody = /suspend fun [\w.]+\([^)]*\)[^{};=]*=[\s]*$/.test(before);
+    if (!insideCoroutine && !expressionBody) {
+      offenders.push(ui.slice(match.index, match.index + 60).split('\n')[0]);
+    }
+  }
+  assert.deepEqual(offenders, [], `suspend call outside a coroutine: ${offenders.join(' || ')}`);
+  // and the writers must go through the client, not a hand-rolled URL
+  assert.match(ui, /MinutesClient\(companionUrl, token\)\.saveAttendance\(id, present, absent, current\)/);
+  assert.match(ui, /MinutesClient\(companionUrl, token\)\.approve\(id, "chair", name, false, current\)/);
+  assert.match(ui, /MinutesClient\(companionUrl, token\)\.approve\(id, role, name, true, current\)/);
+});
+
 test('the phone can save attendance and sign the minutes without overwriting anyone', () => {
   const contract = kt('net', 'ApiContract.kt');
   const client = kt('net', 'MinutesClient.kt');
